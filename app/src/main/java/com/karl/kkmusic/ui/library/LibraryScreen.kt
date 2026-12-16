@@ -333,7 +333,7 @@ fun LibraryScreen(
                                 Text("授予音频权限")
                             }
                             OutlinedButton(onClick = onJumpToDiscover) {
-                                Text("去听电台 / 私有云")
+                                Text("去听收音机")
                             }
                         }
                     }
@@ -385,13 +385,13 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "将音频放入手机 Music / Download 目录即可自动识别；你也可以在「发现」页挂载 Navidrome / WebDAV 私有云，或收听全球零广告网络电台与开源播客。",
+                            text = "将音频放入手机 Music / Download 目录即可自动识别；你也可以去「收音机」听闽南语/福建/台湾直播电台，或在「发现」挂载私有云与播客。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = onJumpToDiscover) {
-                                Text("前往发现")
+                                Text("打开收音机")
                             }
                             OutlinedButton(onClick = { viewModel.scanLocalAudio() }) {
                                 Text("重新扫描")

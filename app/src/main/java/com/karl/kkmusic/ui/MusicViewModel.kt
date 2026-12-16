@@ -26,6 +26,7 @@ import com.karl.kkmusic.domain.model.RadioStationItem
 import com.karl.kkmusic.domain.model.Track
 import com.karl.kkmusic.playback.AudioCacheManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -173,6 +174,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLoadingRadio = MutableStateFlow(false)
     val isLoadingRadio: StateFlow<Boolean> = _isLoadingRadio.asStateFlow()
+    private var radioLoadJob: Job? = null
 
     // 开源播客 RSS
     val podcastFeeds: StateFlow<List<PodcastFeedItem>> = dao.observePodcastFeeds()
@@ -351,19 +353,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // 开源网络电台操作
+    // 开源网络收音机操作（支持闽南语/福建/台湾实测精选秒开 + 远端实时聚合）
     fun loadRadioByTag(tag: String) {
-        viewModelScope.launch {
+        radioLoadJob?.cancel()
+        val favUuids = favoriteRadios.value.map { it.uuid }.toSet()
+        // 闽南语/福建/台湾专区先同步展示实测可用精选，做到 0ms 秒开，再后台合并远端社区新台
+        val instantSeed = when (tag) {
+            com.karl.kkmusic.data.remote.RadioBrowserClient.TAG_HOKKIEN_FEATURED ->
+                com.karl.kkmusic.data.remote.RadioBrowserClient.CURATED_HOKKIEN
+            com.karl.kkmusic.data.remote.RadioBrowserClient.TAG_FUJIAN_FEATURED ->
+                com.karl.kkmusic.data.remote.RadioBrowserClient.CURATED_FUJIAN
+            com.karl.kkmusic.data.remote.RadioBrowserClient.TAG_TAIWAN_FEATURED ->
+                com.karl.kkmusic.data.remote.RadioBrowserClient.CURATED_TAIWAN
+            else -> emptyList()
+        }
+        if (instantSeed.isNotEmpty()) {
+            _radioStations.value = instantSeed.map { it.copy(isFavorite = it.uuid in favUuids) }
+        }
+        radioLoadJob = viewModelScope.launch {
             _isLoadingRadio.value = true
             try {
-                val favUuids = favoriteRadios.value.map { it.uuid }.toSet()
-                val res = if (tag == com.karl.kkmusic.data.remote.RadioBrowserClient.TAG_CHINA_FEATURED) {
-                    app.radioClient.fetchChinaStations(favoriteUuids = favUuids)
-                } else {
-                    app.radioClient.searchByTag(tag, favoriteUuids = favUuids)
-                }
+                val res = app.radioClient.loadCuratedCategory(tag, favoriteUuids = favUuids)
                 res.onSuccess { _radioStations.value = it }
-                    .onFailure { _statusBanner.value = "电台加载失败：${it.message}" }
+                    .onFailure {
+                        if (instantSeed.isEmpty()) {
+                            _statusBanner.value = "电台加载失败：${it.message}"
+                        }
+                    }
             } finally {
                 _isLoadingRadio.value = false
             }
@@ -372,7 +388,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchRadio(query: String) {
         if (query.isBlank()) return
-        viewModelScope.launch {
+        radioLoadJob?.cancel()
+        radioLoadJob = viewModelScope.launch {
             _isLoadingRadio.value = true
             try {
                 val favUuids = favoriteRadios.value.map { it.uuid }.toSet()
@@ -381,6 +398,42 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     .onFailure { _statusBanner.value = "搜索电台失败：${it.message}" }
             } finally {
                 _isLoadingRadio.value = false
+            }
+        }
+    }
+
+    fun addCustomRadioStation(
+        name: String,
+        regionNote: String,
+        streamUrl: String,
+        playImmediately: Boolean = true
+    ) {
+        val cleanName = name.trim()
+        val cleanUrl = com.karl.kkmusic.data.remote.RadioBrowserClient.normalizeStreamUrl(streamUrl)
+        if (cleanName.isBlank() || (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true))) {
+            _statusBanner.value = "请输入有效的电台名称与直播流地址"
+            return
+        }
+        val isHls = cleanUrl.contains(".m3u8", ignoreCase = true)
+        val station = RadioStationItem(
+            uuid = "custom_${System.currentTimeMillis()}",
+            name = cleanName,
+            streamUrl = cleanUrl,
+            faviconUrl = null,
+            country = regionNote.ifBlank { "自定义频点" },
+            tags = if (isHls) "自定义,HLS" else "自定义,网络电台",
+            bitrate = 0,
+            codec = if (isHls) "HLS" else "LIVE",
+            isHls = isHls,
+            isFavorite = true
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertFavoriteRadio(FavoriteRadioEntity.fromDomain(station))
+            withContext(Dispatchers.Main) {
+                _statusBanner.value = "已保存并收藏「$cleanName」"
+                if (playImmediately) {
+                    playback.playQueue(listOf(station.toTrack()), 0)
+                }
             }
         }
     }

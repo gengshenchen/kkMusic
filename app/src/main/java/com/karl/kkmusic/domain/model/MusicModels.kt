@@ -142,14 +142,50 @@ data class RadioStationItem(
     val isHls: Boolean = false,
     val isFavorite: Boolean = false
 ) {
+    /** 提取 FM / AM 频点用于收音机刻度盘显示（如 FM 98.5 / AM 1224） */
+    fun frequencyLabel(): String {
+        val combined = "$name $tags"
+        FM_AM_REGEX.find(combined)?.let { m ->
+            val band = m.groupValues[1].uppercase()
+            val rawNum = m.groupValues[2]
+            val normalizedNum = if (band == "FM" && !rawNum.contains('.') && rawNum.length in 3..4) {
+                val v = rawNum.toIntOrNull()
+                if (v != null && v in 870..1089) "${v / 10}.${v % 10}" else rawNum
+            } else {
+                rawNum
+            }
+            return "$band $normalizedNum"
+        }
+        BARE_FM_REGEX.find(tags)?.let { m ->
+            return "FM ${m.groupValues[1]}"
+        }
+        return if (isHls || streamUrl.contains(".m3u8", ignoreCase = true)) "NET · HLS" else "NET · LIVE"
+    }
+
+    /** 友好地区标签 */
+    fun regionDisplay(): String {
+        val c = country.trim()
+        return when {
+            c.isBlank() -> ""
+            c.equals("China", ignoreCase = true) -> "中国"
+            c.startsWith("Taiwan", ignoreCase = true) -> "台湾"
+            c.equals("Hong Kong", ignoreCase = true) -> "香港"
+            c.equals("Macao", ignoreCase = true) || c.equals("Macau", ignoreCase = true) -> "澳门"
+            c.equals("Singapore", ignoreCase = true) -> "新加坡"
+            c.equals("Malaysia", ignoreCase = true) -> "马来西亚"
+            c.equals("New Zealand", ignoreCase = true) -> "新西兰"
+            else -> c
+        }
+    }
+
     fun toTrack(): Track = Track(
         id = "radio:$uuid",
         title = name,
-        artist = listOf(country, tags.split(",").firstOrNull()?.trim().orEmpty())
+        artist = listOf(regionDisplay(), tags.split(",").firstOrNull()?.trim().orEmpty())
             .filter { it.isNotBlank() }
             .joinToString(" · ")
-            .ifBlank { "网络电台" },
-        album = "全球免费电台",
+            .ifBlank { "网络收音机" },
+        album = "KK 收音机",
         durationMs = 0L,
         mediaUri = streamUrl,
         artworkUri = faviconUrl?.takeIf { it.startsWith("http") },
@@ -164,6 +200,11 @@ data class RadioStationItem(
         isHls = isHls || streamUrl.contains(".m3u8", ignoreCase = true),
         isFavorite = isFavorite
     )
+
+    companion object {
+        private val FM_AM_REGEX = Regex("""(?i)(?<![A-Za-z])(FM|AM)\s*([0-9]{2,4}(?:\.[0-9])?)""")
+        private val BARE_FM_REGEX = Regex("""(?<![0-9.])(8[7-9]\.[0-9]|9[0-9]\.[0-9]|10[0-8]\.[0-9])(?![0-9.])""")
+    }
 }
 
 @Immutable

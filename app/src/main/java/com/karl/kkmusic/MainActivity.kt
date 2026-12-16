@@ -57,6 +57,7 @@ import com.karl.kkmusic.ui.discover.DiscoverScreen
 import com.karl.kkmusic.ui.library.LibraryScreen
 import com.karl.kkmusic.ui.player.FullPlayerScreen
 import com.karl.kkmusic.ui.playlist.PlaylistScreen
+import com.karl.kkmusic.ui.radio.RadioScreen
 import com.karl.kkmusic.ui.settings.SettingsScreen
 import com.karl.kkmusic.ui.theme.KkMusicTheme
 import com.karl.kkmusic.ui.theme.LocalMusicColors
@@ -64,6 +65,7 @@ import com.karl.kkmusic.ui.theme.LocalMusicColors
 private enum class MusicMainTab(val label: String) {
     LIBRARY("曲库"),
     PLAYLIST("歌单"),
+    RADIO("收音机"),
     DISCOVER("发现")
 }
 
@@ -179,9 +181,13 @@ private fun KkMusicRoot(viewModel: MusicViewModel) {
                         MusicMainTab.LIBRARY -> LibraryScreen(
                             viewModel = viewModel,
                             onOpenSettings = { showSettings = true },
-                            onJumpToDiscover = { currentTab = MusicMainTab.DISCOVER }
+                            onJumpToDiscover = { currentTab = MusicMainTab.RADIO }
                         )
                         MusicMainTab.PLAYLIST -> PlaylistScreen(viewModel = viewModel)
+                        MusicMainTab.RADIO -> RadioScreen(
+                            viewModel = viewModel,
+                            onOpenFullPlayer = { showFullPlayer = true }
+                        )
                         MusicMainTab.DISCOVER -> DiscoverScreen(viewModel = viewModel)
                     }
                 }

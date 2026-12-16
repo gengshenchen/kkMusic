@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karl.kkmusic.data.remote.PodcastRssClient
-import com.karl.kkmusic.data.remote.RadioBrowserClient
 import com.karl.kkmusic.domain.model.CloudServerConfig
 import com.karl.kkmusic.domain.model.CloudServerType
 import com.karl.kkmusic.domain.model.PodcastFeedItem
-import com.karl.kkmusic.domain.model.RadioStationItem
 import com.karl.kkmusic.domain.model.Track
 import com.karl.kkmusic.ui.MusicViewModel
 import com.karl.kkmusic.ui.components.AddToPlaylistDialog
@@ -76,7 +72,6 @@ import com.karl.kkmusic.ui.theme.LocalMusicColors
 
 private enum class DiscoverSubTab(val label: String) {
     CLOUD("私有云"),
-    RADIO("电台"),
     PODCAST("播客")
 }
 
@@ -119,7 +114,7 @@ fun DiscoverScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "PRIVATE CLOUD · RADIO · OPEN PODCAST",
+                text = "PRIVATE CLOUD · OPEN PODCAST",
                 style = musicColors.monoLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -168,7 +163,6 @@ fun DiscoverScreen(
                 viewModel = viewModel,
                 onAddToPlaylist = { trackForPlaylist = it }
             )
-            DiscoverSubTab.RADIO -> RadioBrowserTab(viewModel = viewModel)
             DiscoverSubTab.PODCAST -> PodcastRssTab(viewModel = viewModel)
         }
     }
@@ -496,271 +490,6 @@ private fun PrivateCloudTab(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RadioBrowserTab(viewModel: MusicViewModel) {
-    val musicColors = LocalMusicColors.current
-    val stations by viewModel.radioStations.collectAsStateWithLifecycle()
-    val favoriteRadios by viewModel.favoriteRadios.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoadingRadio.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-
-    var selectedTag by rememberSaveable { mutableStateOf(RadioBrowserClient.TAG_CHINA_FEATURED) }
-    var searchText by rememberSaveable { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        if (stations.isEmpty()) {
-            viewModel.loadRadioByTag(selectedTag)
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            EditorialSearchBar(
-                value = searchText,
-                onValueChange = { searchText = it },
-                placeholder = "搜索全球免费无广告电台（如 Jazz / BBC / 音乐之声）",
-                trailingActionLabel = "搜索",
-                onTrailingAction = { viewModel.searchRadio(searchText) }
-            )
-        }
-
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
-            ) {
-                items(RadioBrowserClient.CURATED_TAGS) { (tagKey, label) ->
-                    EditorialPill(
-                        label = label,
-                        selected = selectedTag == tagKey,
-                        onClick = {
-                            selectedTag = tagKey
-                            searchText = ""
-                            viewModel.loadRadioByTag(tagKey)
-                        }
-                    )
-                }
-            }
-        }
-
-        if (favoriteRadios.isNotEmpty()) {
-            item {
-                Text(
-                    text = "收藏电台 (${favoriteRadios.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(favoriteRadios, key = { _, s -> "fav_${s.uuid}" }) { idx, st ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(0.6.dp, musicColors.cardBorder),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    viewModel.playback.playQueue(favoriteRadios.map { it.toTrack() }, idx)
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(musicColors.amberAccent)
-                                )
-                                Text(
-                                    text = st.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (isLoading) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        strokeWidth = 1.8.dp,
-                        color = musicColors.amberAccent,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-        } else if (stations.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "暂无匹配电台，请切换标签或检查网络",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(onClick = { viewModel.loadRadioByTag(selectedTag) }) {
-                        Text("重新加载", color = musicColors.amberAccent)
-                    }
-                }
-            }
-        } else {
-            itemsIndexed(stations, key = { _, st -> st.uuid }) { idx, station ->
-                RadioStationRow(
-                    station = station,
-                    isActive = playbackState.currentTrack?.id == "radio:${station.uuid}",
-                    isPlaying = playbackState.isPlaying,
-                    isBuffering = playbackState.isBuffering,
-                    showDivider = idx < stations.lastIndex,
-                    onPlay = {
-                        viewModel.playback.playQueue(stations.map { it.toTrack() }, idx)
-                    },
-                    onToggleFavorite = { viewModel.toggleFavoriteRadio(station) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RadioStationRow(
-    station: RadioStationItem,
-    isActive: Boolean,
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    showDivider: Boolean,
-    onPlay: () -> Unit,
-    onToggleFavorite: () -> Unit
-) {
-    val musicColors = LocalMusicColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isActive) musicColors.badgeBg.copy(alpha = 0.65f) else Color.Transparent)
-                .clickable(onClick = onPlay)
-                .padding(horizontal = 6.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AlbumArtworkBox(
-                artworkUri = station.faviconUrl,
-                titleFallback = station.name,
-                size = 44.dp,
-                cornerRadius = 6.dp,
-                isSpinning = isActive && isPlaying
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    if (isActive) {
-                        when {
-                            isBuffering -> CircularProgressIndicator(
-                                strokeWidth = 1.6.dp,
-                                color = musicColors.amberAccent,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            isPlaying -> AudioEqualizerBars(
-                                isPlaying = true,
-                                barCount = 3,
-                                barWidth = 2.dp,
-                                maxHeight = 11.dp,
-                                color = musicColors.amberAccent
-                            )
-                            else -> Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(musicColors.amberAccent)
-                            )
-                        }
-                    }
-                    Text(
-                        text = station.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                        color = if (isActive) musicColors.amberAccent else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = when {
-                            isActive && isBuffering -> "连接中…"
-                            isActive && isPlaying -> "直播中"
-                            else -> buildString {
-                                append("LIVE")
-                                if (station.isHls) append(" · HLS")
-                                else if (station.codec.isNotBlank() && !station.codec.equals("UNKNOWN", true)) append(" · ${station.codec}")
-                                if (station.bitrate > 0) append(" ${station.bitrate}k")
-                            }
-                        },
-                        style = musicColors.monoLabel,
-                        color = musicColors.badgeText
-                    )
-                    val meta = station.country.ifBlank { station.tags }
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = "· $meta",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = if (station.isFavorite) MusicIcons.HeartFilled else MusicIcons.HeartOutline,
-                    contentDescription = "收藏电台",
-                    tint = if (station.isFavorite) musicColors.heartActive
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        if (showDivider) {
-            HorizontalDivider(
-                color = musicColors.hairline,
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(start = 62.dp)
-            )
         }
     }
 }

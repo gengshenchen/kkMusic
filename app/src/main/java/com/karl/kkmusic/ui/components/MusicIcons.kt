@@ -410,4 +410,41 @@ object MusicIcons {
             }
         }
     }
+
+    /** 极简收音机天线电波图标 */
+    val RadioTuner: ImageVector by lazy {
+        buildIcon("RadioTuner") {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.6f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                // 机身
+                moveTo(4.2f, 9.5f)
+                arcTo(2f, 2f, 0f, false, true, 6.2f, 7.5f)
+                horizontalLineTo(17.8f)
+                arcTo(2f, 2f, 0f, false, true, 19.8f, 9.5f)
+                verticalLineTo(17.5f)
+                arcTo(2f, 2f, 0f, false, true, 17.8f, 19.5f)
+                horizontalLineTo(6.2f)
+                arcTo(2f, 2f, 0f, false, true, 4.2f, 17.5f)
+                close()
+                // 斜天线
+                moveTo(7.5f, 7.5f)
+                lineTo(16.2f, 3.8f)
+                // 调频旋钮圆
+                moveTo(16.2f, 13.8f)
+                arcTo(2f, 2f, 0f, true, true, 12.2f, 13.8f)
+                arcTo(2f, 2f, 0f, true, true, 16.2f, 13.8f)
+                // 扬声器细纹
+                moveTo(7.2f, 11.8f)
+                horizontalLineTo(10.2f)
+                moveTo(7.2f, 14.2f)
+                horizontalLineTo(10.2f)
+                moveTo(7.2f, 16.6f)
+                horizontalLineTo(10.2f)
+            }
+        }
+    }
 }
