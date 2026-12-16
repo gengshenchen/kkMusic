@@ -1,0 +1,493 @@
+package com.karl.kkmusic.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.karl.kkmusic.KkMusicApp
+import com.karl.kkmusic.data.local.CloudServerEntity
+import com.karl.kkmusic.data.local.FavoriteRadioEntity
+import com.karl.kkmusic.data.local.FavoriteTrackEntity
+import com.karl.kkmusic.data.local.PlaylistEntity
+import com.karl.kkmusic.data.local.PlaylistTrackEntity
+import com.karl.kkmusic.data.local.PodcastFeedEntity
+import com.karl.kkmusic.data.remote.WebDavListing
+import com.karl.kkmusic.domain.model.AlbumGroup
+import com.karl.kkmusic.domain.model.ArtistGroup
+import com.karl.kkmusic.domain.model.CloudServerConfig
+import com.karl.kkmusic.domain.model.CloudServerType
+import com.karl.kkmusic.domain.model.FolderGroup
+import com.karl.kkmusic.domain.model.MusicArtistPreset
+import com.karl.kkmusic.domain.model.MusicThemeMode
+import com.karl.kkmusic.domain.model.MusicUserPreferences
+import com.karl.kkmusic.domain.model.PlaybackUiState
+import com.karl.kkmusic.domain.model.PlaylistModel
+import com.karl.kkmusic.domain.model.PodcastEpisodeItem
+import com.karl.kkmusic.domain.model.PodcastFeedItem
+import com.karl.kkmusic.domain.model.RadioStationItem
+import com.karl.kkmusic.domain.model.Track
+import com.karl.kkmusic.playback.AudioCacheManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MusicViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as KkMusicApp
+    private val dao = app.database.musicDao()
+    private val prefsStore = app.preferencesStore
+    val playback = app.playbackManager
+
+    val preferences: StateFlow<MusicUserPreferences> = prefsStore.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MusicUserPreferences())
+
+    val playbackState: StateFlow<PlaybackUiState> = playback.state
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    // 本地曲库
+    private val _rawLocalTracks = MutableStateFlow<List<Track>>(emptyList())
+    private val _isScanningLocal = MutableStateFlow(false)
+    val isScanningLocal: StateFlow<Boolean> = _isScanningLocal.asStateFlow()
+
+    val favoriteIds: StateFlow<Set<String>> = dao.observeFavoriteIds()
+        .map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val localTracks: StateFlow<List<Track>> = combine(_rawLocalTracks, favoriteIds) { tracks, favs ->
+        tracks.map { it.copy(isFavorite = it.id in favs) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val albums: StateFlow<List<AlbumGroup>> = localTracks.map { list ->
+        list.groupBy { it.album }
+            .map { (album, items) ->
+                AlbumGroup(
+                    name = album,
+                    artist = items.firstOrNull()?.artist ?: "未知歌手",
+                    artworkUri = items.firstNotNullOfOrNull { it.artworkUri },
+                    trackCount = items.size,
+                    tracks = items
+                )
+            }
+            .sortedByDescending { it.trackCount }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val artists: StateFlow<List<ArtistGroup>> = localTracks.map { list ->
+        list.groupBy { it.artist }
+            .map { (artist, items) ->
+                ArtistGroup(
+                    name = artist,
+                    artworkUri = items.firstNotNullOfOrNull { it.artworkUri },
+                    trackCount = items.size,
+                    tracks = items
+                )
+            }
+            .sortedByDescending { it.trackCount }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folders: StateFlow<List<FolderGroup>> = localTracks.map { list ->
+        list.groupBy { it.folderPath.ifBlank { "默认目录" } }
+            .map { (path, items) ->
+                FolderGroup(
+                    folderName = File(path).name.ifBlank { path },
+                    fullPath = path,
+                    trackCount = items.size,
+                    tracks = items
+                )
+            }
+            .sortedByDescending { it.trackCount }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // 收藏、自建歌单与播放历史
+    val favoriteTracks: StateFlow<List<Track>> = dao.observeFavorites()
+        .map { list -> list.map { it.toTrack() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistModel>> = combine(
+        dao.observePlaylists(),
+        dao.observeAllPlaylistTracks()
+    ) { pls, allTracks ->
+        val byPl = allTracks.groupBy { it.playlistId }
+        pls.map { pl ->
+            val tracks = byPl[pl.id].orEmpty()
+            PlaylistModel(
+                id = pl.id,
+                name = pl.name,
+                trackCount = tracks.size,
+                coverUri = tracks.firstNotNullOfOrNull { it.artworkUri }
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentHistory: StateFlow<List<Track>> = combine(
+        dao.observeRecentHistory(),
+        favoriteIds
+    ) { hist, favs ->
+        hist.map { it.toTrack(it.trackId in favs) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // 私有云（Navidrome / OpenSubsonic & WebDAV）
+    val cloudServers: StateFlow<List<CloudServerConfig>> = dao.observeCloudServers()
+        .map { list -> list.map { it.toDomain() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _activeCloudTracks = MutableStateFlow<List<Track>>(emptyList())
+    val activeCloudTracks: StateFlow<List<Track>> = combine(_activeCloudTracks, favoriteIds) { list, favs ->
+        list.map { it.copy(isFavorite = it.id in favs) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _webDavListing = MutableStateFlow<WebDavListing?>(null)
+    val webDavListing: StateFlow<WebDavListing?> = _webDavListing.asStateFlow()
+
+    private val _isLoadingCloud = MutableStateFlow(false)
+    val isLoadingCloud: StateFlow<Boolean> = _isLoadingCloud.asStateFlow()
+
+    // 开源网络电台（Radio Browser）
+    val favoriteRadios: StateFlow<List<RadioStationItem>> = dao.observeFavoriteRadios()
+        .map { list -> list.map { it.toDomain() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _radioStations = MutableStateFlow<List<RadioStationItem>>(emptyList())
+    val radioStations: StateFlow<List<RadioStationItem>> = combine(
+        _radioStations,
+        favoriteRadios
+    ) { stations, favs ->
+        val favSet = favs.map { it.uuid }.toSet()
+        stations.map { it.copy(isFavorite = it.uuid in favSet) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _isLoadingRadio = MutableStateFlow(false)
+    val isLoadingRadio: StateFlow<Boolean> = _isLoadingRadio.asStateFlow()
+
+    // 开源播客 RSS
+    val podcastFeeds: StateFlow<List<PodcastFeedItem>> = dao.observePodcastFeeds()
+        .map { list -> list.map { it.toDomain() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _activePodcastEpisodes = MutableStateFlow<List<PodcastEpisodeItem>>(emptyList())
+    val activePodcastEpisodes: StateFlow<List<PodcastEpisodeItem>> = _activePodcastEpisodes.asStateFlow()
+
+    private val _isLoadingPodcast = MutableStateFlow(false)
+    val isLoadingPodcast: StateFlow<Boolean> = _isLoadingPodcast.asStateFlow()
+
+    // 音频流缓存统计
+    private val _cacheSizeMb = MutableStateFlow(0.0)
+    val cacheSizeMb: StateFlow<Double> = _cacheSizeMb.asStateFlow()
+
+    init {
+        viewModelScope.launch { playback.ensureConnected() }
+        viewModelScope.launch {
+            playback.playbackMessage.collect { msg ->
+                _statusBanner.value = msg
+            }
+        }
+        refreshCacheSize()
+    }
+
+    fun scanLocalAudio() {
+        if (_isScanningLocal.value) return
+        viewModelScope.launch {
+            _isScanningLocal.value = true
+            try {
+                val minSec = preferences.value.minDurationSeconds
+                val favs = favoriteIds.value
+                val scanned = app.localScanner.scanTracks(minSec, favs)
+                _rawLocalTracks.value = scanned
+            } finally {
+                _isScanningLocal.value = false
+            }
+        }
+    }
+
+    fun toggleFavorite(track: Track) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val currentlyFav = track.id in favoriteIds.value
+            if (currentlyFav) {
+                dao.deleteFavorite(track.id)
+                playback.updateFavoriteFlagInState(track.id, false)
+                _statusBanner.value = "已取消收藏「${track.title}」"
+            } else {
+                dao.upsertFavorite(FavoriteTrackEntity.fromTrack(track))
+                playback.updateFavoriteFlagInState(track.id, true)
+                _statusBanner.value = "已收藏「${track.title}」"
+            }
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertPlaylist(PlaylistEntity(name = clean, createdAtMillis = System.currentTimeMillis()))
+            _statusBanner.value = "已创建歌单「$clean」"
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteAllTracksOfPlaylist(playlistId)
+            dao.deletePlaylist(playlistId)
+            _statusBanner.value = "已删除歌单"
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, playlistName: String, track: Track) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertPlaylistTrack(PlaylistTrackEntity.fromTrack(playlistId, track))
+            _statusBanner.value = "已加入歌单「$playlistName」"
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun observeTracksOfPlaylist(playlistId: Long): StateFlow<List<Track>> {
+        return combine(dao.observePlaylistTracks(playlistId), favoriteIds) { list, favs ->
+            list.map { it.toTrack(it.trackId in favs) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+
+    // 私有云服务操作
+    fun saveCloudServer(config: CloudServerConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertCloudServer(CloudServerEntity.fromDomain(config))
+            _statusBanner.value = "已保存私有云「${config.name}」"
+        }
+    }
+
+    fun deleteCloudServer(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteCloudServer(id)
+            _statusBanner.value = "已移除私有云配置"
+        }
+    }
+
+    fun testAndLoadCloudServer(server: CloudServerConfig) {
+        viewModelScope.launch {
+            _isLoadingCloud.value = true
+            _webDavListing.value = null
+            _activeCloudTracks.value = emptyList()
+            try {
+                when (server.type) {
+                    CloudServerType.SUBSONIC -> {
+                        val res = app.subsonicClient.fetchLibrarySongs(server, size = 120, favoriteIds = favoriteIds.value)
+                        res.onSuccess { songs ->
+                            _activeCloudTracks.value = songs
+                            _statusBanner.value = "已加载 ${server.name}（${songs.size} 首）"
+                        }.onFailure { err ->
+                            _statusBanner.value = "连接失败：${err.message}"
+                        }
+                    }
+                    CloudServerType.WEBDAV -> {
+                        val res = app.webDavClient.listDirectory(server, favoriteIds = favoriteIds.value)
+                        res.onSuccess { listing ->
+                            _webDavListing.value = listing
+                            _activeCloudTracks.value = listing.tracks
+                            _statusBanner.value = "已打开 ${server.name}（${listing.folders.size} 目录 / ${listing.tracks.size} 音频）"
+                        }.onFailure { err ->
+                            _statusBanner.value = "WebDAV 连接失败：${err.message}"
+                        }
+                    }
+                }
+            } finally {
+                _isLoadingCloud.value = false
+            }
+        }
+    }
+
+    fun openWebDavFolder(server: CloudServerConfig, folderUrl: String) {
+        viewModelScope.launch {
+            _isLoadingCloud.value = true
+            try {
+                app.webDavClient.listDirectory(server, directoryUrl = folderUrl, favoriteIds = favoriteIds.value)
+                    .onSuccess { listing ->
+                        _webDavListing.value = listing
+                        _activeCloudTracks.value = listing.tracks
+                    }
+                    .onFailure { err ->
+                        _statusBanner.value = "读取目录失败：${err.message}"
+                    }
+            } finally {
+                _isLoadingCloud.value = false
+            }
+        }
+    }
+
+    fun searchSubsonic(server: CloudServerConfig, query: String) {
+        if (query.isBlank()) {
+            testAndLoadCloudServer(server)
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingCloud.value = true
+            try {
+                app.subsonicClient.searchSongs(server, query, favoriteIds.value)
+                    .onSuccess { _activeCloudTracks.value = it }
+                    .onFailure { _statusBanner.value = "搜索失败：${it.message}" }
+            } finally {
+                _isLoadingCloud.value = false
+            }
+        }
+    }
+
+    // 开源网络电台操作
+    fun loadRadioByTag(tag: String) {
+        viewModelScope.launch {
+            _isLoadingRadio.value = true
+            try {
+                val favUuids = favoriteRadios.value.map { it.uuid }.toSet()
+                val res = if (tag == com.karl.kkmusic.data.remote.RadioBrowserClient.TAG_CHINA_FEATURED) {
+                    app.radioClient.fetchChinaStations(favoriteUuids = favUuids)
+                } else {
+                    app.radioClient.searchByTag(tag, favoriteUuids = favUuids)
+                }
+                res.onSuccess { _radioStations.value = it }
+                    .onFailure { _statusBanner.value = "电台加载失败：${it.message}" }
+            } finally {
+                _isLoadingRadio.value = false
+            }
+        }
+    }
+
+    fun searchRadio(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            _isLoadingRadio.value = true
+            try {
+                val favUuids = favoriteRadios.value.map { it.uuid }.toSet()
+                app.radioClient.searchByName(query, favoriteUuids = favUuids)
+                    .onSuccess { _radioStations.value = it }
+                    .onFailure { _statusBanner.value = "搜索电台失败：${it.message}" }
+            } finally {
+                _isLoadingRadio.value = false
+            }
+        }
+    }
+
+    fun toggleFavoriteRadio(station: RadioStationItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val isFav = favoriteRadios.value.any { it.uuid == station.uuid }
+            if (isFav) {
+                dao.deleteFavoriteRadio(station.uuid)
+                _statusBanner.value = "已取消收藏电台「${station.name}」"
+            } else {
+                dao.upsertFavoriteRadio(FavoriteRadioEntity.fromDomain(station))
+                _statusBanner.value = "已收藏电台「${station.name}」"
+            }
+        }
+    }
+
+    // 开源播客 RSS 操作
+    fun subscribePodcastRss(feedUrl: String) {
+        val clean = feedUrl.trim()
+        if (!clean.startsWith("http")) {
+            _statusBanner.value = "请输入以 http:// 或 https:// 开头的有效 RSS 地址"
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingPodcast.value = true
+            try {
+                val res = app.podcastClient.fetchFeed(clean)
+                res.onSuccess { parsed ->
+                    val savedId = withContext(Dispatchers.IO) {
+                        val existing = dao.findPodcastFeedByUrl(clean)
+                        dao.upsertPodcastFeed(
+                            PodcastFeedEntity(
+                                id = existing?.id ?: 0L,
+                                title = parsed.feed.title,
+                                author = parsed.feed.author,
+                                feedUrl = clean,
+                                artworkUrl = parsed.feed.artworkUrl,
+                                description = parsed.feed.description,
+                                addedAtMillis = existing?.addedAtMillis ?: System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    _activePodcastEpisodes.value = parsed.episodes.map { it.copy(feedId = savedId) }
+                    _statusBanner.value = "已订阅「${parsed.feed.title}」（${parsed.episodes.size} 期）"
+                }.onFailure { err ->
+                    _statusBanner.value = "订阅失败：${err.message}"
+                }
+            } finally {
+                _isLoadingPodcast.value = false
+            }
+        }
+    }
+
+    fun loadPodcastEpisodes(feed: PodcastFeedItem) {
+        viewModelScope.launch {
+            _isLoadingPodcast.value = true
+            try {
+                app.podcastClient.fetchFeed(feed.feedUrl, feedId = feed.id)
+                    .onSuccess { parsed -> _activePodcastEpisodes.value = parsed.episodes }
+                    .onFailure { err -> _statusBanner.value = "刷新单集失败：${err.message}" }
+            } finally {
+                _isLoadingPodcast.value = false
+            }
+        }
+    }
+
+    fun deletePodcastFeed(feedId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deletePodcastFeed(feedId)
+            _statusBanner.value = "已取消订阅播客"
+        }
+    }
+
+    // 偏好与缓存操作
+    fun setThemeMode(mode: MusicThemeMode) {
+        viewModelScope.launch { prefsStore.setThemeMode(mode) }
+    }
+
+    fun setArtistPreset(preset: MusicArtistPreset) {
+        viewModelScope.launch { prefsStore.setArtistPreset(preset) }
+    }
+
+    fun setCoverTintEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setCoverTintEnabled(enabled) }
+    }
+
+    fun setMinDurationSeconds(sec: Int) {
+        viewModelScope.launch {
+            prefsStore.setMinDurationSeconds(sec)
+            scanLocalAudio()
+        }
+    }
+
+    fun adjustLyricOffset(deltaMs: Long) {
+        viewModelScope.launch {
+            val next = if (deltaMs == 0L) 0L else preferences.value.lyricOffsetMs + deltaMs
+            prefsStore.setLyricOffsetMs(next)
+        }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = AudioCacheManager.getCacheSizeBytes(app)
+            _cacheSizeMb.value = bytes / (1024.0 * 1024.0)
+        }
+    }
+
+    fun clearAudioCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            AudioCacheManager.clearCache(app)
+            _cacheSizeMb.value = 0.0
+            _statusBanner.value = "已清空音频流缓存"
+        }
+    }
+
+    fun consumeStatusBanner() {
+        _statusBanner.value = null
+    }
+}

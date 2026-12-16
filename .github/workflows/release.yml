@@ -1,0 +1,78 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Rename APK for artifact / release
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            APK_NAME="KKMusic-${TAG_NAME}.apk"
+          else
+            APK_NAME="KKMusic-main-${GITHUB_SHA::7}.apk"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          ls -lh "${APK_NAME}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+
+      - name: Create GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "KK Music ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ## KK Music ${{ github.ref_name }}
+
+            纯净无广告、莫兰迪留白美学的原生 Android 个人音乐播放器（约 3.1 MB，0 广告，0 追踪，0 后台定时唤醒）。
+
+            ### 本次版本亮点
+            - **本地 Hi-Fi 无损曲库**：歌曲 / 专辑 / 歌手 / 文件夹四维浏览，自动匹配同目录 `.lrc` 双语歌词（UTF-8 / GBK）
+            - **私有云无损直连**：原生支持 **Navidrome / OpenSubsonic** 与 **WebDAV**（群晖 / 飞牛 / Alist / Nextcloud），512 MB 边听边缓存
+            - **零广告网络电台与开源播客**：支持 Radio Browser 全球/国内电台（含 `.m3u8` HLS 直播与暂停自动断流省电）及开源 RSS 2.0 播客断点续播
+            - **莫兰迪美学与定制黑胶图标**：默认「莫兰迪 · 鼠尾草」，内置 4 套艺术画派主题 + 暗夜模式 + 播放页封面微晕染
+            - **桌面播控小组件**：`4×2` 莫兰迪播控卡与 `2×2` 极简唱片卡（Jetpack Glance 响应式即时刷新 + 冷启动历史续播）
+
+            详见 [CHANGELOG.md](https://github.com/gengshenchen/kkMusic/blob/main/CHANGELOG.md)。
+          files: |
+            ${{ env.APK_NAME }}
