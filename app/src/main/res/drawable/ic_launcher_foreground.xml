@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 52dp 几何哑光黑胶圆盘（严格符合 Google Circle Keyline 52/108 安全区，无冗余外投影） -->
+    <path
+        android:fillColor="#1E1B18"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
+
+    <!-- 双圈精密同心几何唱槽 -->
+    <path
+        android:strokeColor="#33F7F3EC"
+        android:strokeWidth="1.15"
+        android:pathData="M54,32.5 A21.5,21.5 0 1,1 53.99,32.5 Z" />
+    <path
+        android:strokeColor="#24F7F3EC"
+        android:strokeWidth="1.05"
+        android:pathData="M54,36.5 A17.5,17.5 0 1,1 53.99,36.5 Z" />
+
+    <!-- 左上极简高光反射弧 -->
+    <path
+        android:strokeColor="#5CF7F3EC"
+        android:strokeWidth="1.45"
+        android:strokeLineCap="round"
+        android:pathData="M36.5,41.6 A21.5,21.5 0 0,1 48.2,33.3" />
+
+    <!-- 真空管琥珀暖金中心碟标 -->
+    <path
+        android:fillColor="#D49449"
+        android:pathData="M54,41.5 A12.5,12.5 0 1,1 53.99,41.5 Z" />
+
+    <!-- 光学居中极简白色播放三角 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50.8,48.6 L60.0,54.0 L50.8,59.4 Z" />
+</vector>

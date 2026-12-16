@@ -5,10 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -39,6 +43,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as GlanceColorProvider
 import com.karl.kkmusic.KkMusicApp
 import com.karl.kkmusic.MainActivity
+import com.karl.kkmusic.R
 import com.karl.kkmusic.data.local.WidgetSnapshot
 
 private val CMD_KEY = ActionParameters.Key<String>("cmd")
@@ -46,9 +51,6 @@ private const val CMD_TOGGLE = "toggle"
 private const val CMD_NEXT = "next"
 private const val CMD_PREV = "prev"
 
-/**
- * 挂起等待播放指令执行完毕并立刻落盘同步小组件状态，避免异步竞态导致图标/文字不刷新。
- */
 class WidgetPlaybackAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -64,20 +66,22 @@ class WidgetPlaybackAction : ActionCallback {
     }
 }
 
-private object MorandiWidgetPalette {
-    val bg: GlanceColorProvider = ColorProvider(day = Color(0xFFF5F1EB), night = Color(0xFF171513))
-    val card: GlanceColorProvider = ColorProvider(day = Color(0xFFFBF9F5), night = Color(0xFF211E1B))
-    val primary: GlanceColorProvider = ColorProvider(day = Color(0xFF6D8276), night = Color(0xFF93AE9E))
-    val primarySoft: GlanceColorProvider = ColorProvider(day = Color(0xFFE5ECE7), night = Color(0xFF26332C))
-    val warm: GlanceColorProvider = ColorProvider(day = Color(0xFFB57367), night = Color(0xFFCF8D81))
-    val onSurface: GlanceColorProvider = ColorProvider(day = Color(0xFF3A3531), night = Color(0xFFEDE7DF))
-    val muted: GlanceColorProvider = ColorProvider(day = Color(0xFF8C847B), night = Color(0xFF978F86))
-    val onPrimary: GlanceColorProvider = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF161D19))
+/**
+ * 黑胶暗房 · Vinyl Amber 桌面小组件双模式色板（与主 App 100% 一致）
+ */
+private object VinylWidgetPalette {
+    val bg: GlanceColorProvider = ColorProvider(day = Color(0xFFF6F2E9), night = Color(0xFF1D1A17))
+    val card: GlanceColorProvider = ColorProvider(day = Color(0xFFFCF9F2), night = Color(0xFF2D2823))
+    val vinylBody: GlanceColorProvider = ColorProvider(day = Color(0xFF26211D), night = Color(0xFF12100E))
+    val amber: GlanceColorProvider = ColorProvider(day = Color(0xFFB57630), night = Color(0xFFE5AE65))
+    val amberSoft: GlanceColorProvider = ColorProvider(day = Color(0xFFF2E5D0), night = Color(0xFF3E2E1A))
+    val onSurface: GlanceColorProvider = ColorProvider(day = Color(0xFF1C1815), night = Color(0xFFF7F3EC))
+    val muted: GlanceColorProvider = ColorProvider(day = Color(0xFF61574D), night = Color(0xFFC4B9AC))
+    val onAmber: GlanceColorProvider = ColorProvider(day = Color(0xFFFFFCF7), night = Color(0xFF1F160A))
 }
 
 /**
- * 4×2 莫兰迪桌面播控小组件：
- * 在 provideContent 内响应式订阅 widgetSnapshotFlow，播放/暂停/切歌/歌词变更均即时重绘。
+ * 4×2 黑胶暗房播控小组件：定制 XML 矢量图标 + 响应式 DataStore 实时刷新。
  */
 class MusicPlayer4x2Widget : GlanceAppWidget() {
 
@@ -99,62 +103,49 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
     val title = snapshot.title.ifBlank { "KK Music" }
     val subtitle = when {
         snapshot.isBuffering -> "正在连接音频流…"
-        hasTrack -> snapshot.lyric.ifBlank { snapshot.artist.ifBlank { "纯净无损音乐" } }
-        else -> "轻触开启纯净音乐之旅"
+        hasTrack -> snapshot.lyric.ifBlank { snapshot.artist.ifBlank { "Vinyl Archive" } }
+        else -> "轻触开启黑胶听音空间"
     }
     val badge = when {
-        snapshot.isBuffering -> "缓冲中"
-        snapshot.isPlaying -> snapshot.formatLabel.ifBlank { "播放中" }
-        hasTrack -> "已暂停"
-        else -> "Hi-Fi"
-    }
-    val playSymbol = when {
-        snapshot.isBuffering -> "…"
-        snapshot.isPlaying -> "❚❚"
-        else -> "▶"
+        snapshot.isBuffering -> "LIVE…"
+        snapshot.isPlaying -> snapshot.formatLabel.ifBlank { "PLAYING" }
+        hasTrack -> "PAUSED"
+        else -> "HI-FI"
     }
 
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(22.dp)
-            .background(MorandiWidgetPalette.bg)
+            .background(VinylWidgetPalette.bg)
             .padding(14.dp)
     ) {
         Row(
             modifier = GlanceModifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左侧莫兰迪黑胶圆徽（播放中显示暖陶土音符，暂停显示鼠尾草 KK）
+            // 左侧实体黑胶圆徽（点击进入主界面）
             Box(
                 modifier = GlanceModifier
                     .size(64.dp)
                     .cornerRadius(32.dp)
-                    .background(if (snapshot.isPlaying) MorandiWidgetPalette.primary else MorandiWidgetPalette.primarySoft)
+                    .background(VinylWidgetPalette.vinylBody)
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = GlanceModifier
-                        .size(28.dp)
-                        .cornerRadius(14.dp)
-                        .background(if (snapshot.isPlaying) MorandiWidgetPalette.warm else MorandiWidgetPalette.card),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (snapshot.isPlaying) "♪" else "KK",
-                        style = TextStyle(
-                            color = if (snapshot.isPlaying) MorandiWidgetPalette.onPrimary else MorandiWidgetPalette.primary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-                }
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_disc),
+                    contentDescription = "KK Music",
+                    colorFilter = ColorFilter.tint(
+                        if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.muted
+                    ),
+                    modifier = GlanceModifier.size(40.dp)
+                )
             }
 
             Spacer(modifier = GlanceModifier.width(14.dp))
 
-            // 右侧曲目信息与三联播控按钮
+            // 右侧曲目信息与三联矢量播控键
             Column(
                 modifier = GlanceModifier.defaultWeight(),
                 verticalAlignment = Alignment.CenterVertically
@@ -169,7 +160,7 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                         text = title,
                         maxLines = 1,
                         style = TextStyle(
-                            color = MorandiWidgetPalette.onSurface,
+                            color = VinylWidgetPalette.onSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
                         ),
@@ -179,14 +170,14 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     Box(
                         modifier = GlanceModifier
                             .cornerRadius(6.dp)
-                            .background(if (snapshot.isPlaying) MorandiWidgetPalette.primarySoft else MorandiWidgetPalette.card)
+                            .background(if (snapshot.isPlaying) VinylWidgetPalette.amberSoft else VinylWidgetPalette.card)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = badge,
                             maxLines = 1,
                             style = TextStyle(
-                                color = if (snapshot.isPlaying || snapshot.isBuffering) MorandiWidgetPalette.primary else MorandiWidgetPalette.muted,
+                                color = if (snapshot.isPlaying || snapshot.isBuffering) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -200,7 +191,7 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     text = subtitle,
                     maxLines = 1,
                     style = TextStyle(
-                        color = if (snapshot.isBuffering) MorandiWidgetPalette.primary else MorandiWidgetPalette.muted,
+                        color = if (snapshot.isBuffering) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
                         fontSize = 11.sp
                     ),
                     modifier = GlanceModifier
@@ -214,26 +205,40 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    WidgetControlButton(
-                        symbol = "⏮",
-                        active = false,
+                    WidgetVectorButton(
+                        iconRes = R.drawable.ic_widget_prev,
+                        contentDescription = "上一首",
+                        width = 38.dp,
+                        height = 34.dp,
+                        iconSize = 17.dp,
+                        bgColor = VinylWidgetPalette.card,
+                        tintColor = VinylWidgetPalette.onSurface,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_PREV)
                         )
                     )
                     Spacer(modifier = GlanceModifier.width(10.dp))
-                    WidgetControlButton(
-                        symbol = playSymbol,
-                        active = true,
-                        isWarmAccent = snapshot.isPlaying,
+                    WidgetVectorButton(
+                        iconRes = if (snapshot.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+                        contentDescription = if (snapshot.isPlaying) "暂停" else "播放",
+                        width = 48.dp,
+                        height = 34.dp,
+                        iconSize = 18.dp,
+                        bgColor = if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.amberSoft,
+                        tintColor = if (snapshot.isPlaying) VinylWidgetPalette.onAmber else VinylWidgetPalette.amber,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_TOGGLE)
                         )
                     )
                     Spacer(modifier = GlanceModifier.width(10.dp))
-                    WidgetControlButton(
-                        symbol = "⏭",
-                        active = false,
+                    WidgetVectorButton(
+                        iconRes = R.drawable.ic_widget_next,
+                        contentDescription = "下一首",
+                        width = 38.dp,
+                        height = 34.dp,
+                        iconSize = 17.dp,
+                        bgColor = VinylWidgetPalette.card,
+                        tintColor = VinylWidgetPalette.onSurface,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_NEXT)
                         )
@@ -245,32 +250,29 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
 }
 
 @Composable
-private fun WidgetControlButton(
-    symbol: String,
-    active: Boolean,
-    isWarmAccent: Boolean = false,
+private fun WidgetVectorButton(
+    iconRes: Int,
+    contentDescription: String,
+    width: Dp,
+    height: Dp,
+    iconSize: Dp,
+    bgColor: GlanceColorProvider,
+    tintColor: GlanceColorProvider,
     onClick: androidx.glance.action.Action
 ) {
-    val bgColor = when {
-        !active -> MorandiWidgetPalette.card
-        isWarmAccent -> MorandiWidgetPalette.warm
-        else -> MorandiWidgetPalette.primary
-    }
     Box(
         modifier = GlanceModifier
-            .size(width = if (active) 48.dp else 38.dp, height = 34.dp)
+            .size(width = width, height = height)
             .cornerRadius(17.dp)
             .background(bgColor)
             .clickable(onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = symbol,
-            style = TextStyle(
-                color = if (active) MorandiWidgetPalette.onPrimary else MorandiWidgetPalette.onSurface,
-                fontSize = if (active) 12.sp else 13.sp,
-                fontWeight = FontWeight.Medium
-            )
+        Image(
+            provider = ImageProvider(iconRes),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(tintColor),
+            modifier = GlanceModifier.size(iconSize)
         )
     }
 }
@@ -280,8 +282,7 @@ class MusicPlayer4x2WidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * 2×2 极简莫兰迪唱片小组件：
- * 响应式订阅 widgetSnapshotFlow，点击中央圆键即时切换播放/暂停（不误触外层跳转）。
+ * 2×2 极简黑胶琥珀小组件：定制矢量播放/暂停键 + 精炼曲名。
  */
 class MusicPlayer2x2Widget : GlanceAppWidget() {
 
@@ -303,46 +304,40 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
     val artist = when {
         snapshot.isBuffering -> "连接中…"
         snapshot.artist.isNotBlank() -> snapshot.artist
-        else -> "纯净音乐"
-    }
-    val playSymbol = when {
-        snapshot.isBuffering -> "…"
-        snapshot.isPlaying -> "❚❚"
-        else -> "▶"
+        else -> "黑胶暗房"
     }
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(22.dp)
-            .background(MorandiWidgetPalette.bg)
+            .background(VinylWidgetPalette.bg)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = when {
-                snapshot.isBuffering -> "缓冲中"
+                snapshot.isBuffering -> "LIVE…"
                 snapshot.isPlaying -> snapshot.formatLabel.ifBlank { "PLAYING" }
                 else -> "KK MUSIC"
             },
             maxLines = 1,
             style = TextStyle(
-                color = if (snapshot.isPlaying) MorandiWidgetPalette.warm else MorandiWidgetPalette.primary,
+                color = if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium
             ),
             modifier = GlanceModifier.clickable(actionStartActivity<MainActivity>())
         )
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(10.dp))
 
-        // 中央独立可点击圆键（与外层标题解耦，避免点击播放误打开主界面）
         Box(
             modifier = GlanceModifier
                 .size(50.dp)
                 .cornerRadius(25.dp)
-                .background(if (snapshot.isPlaying) MorandiWidgetPalette.warm else MorandiWidgetPalette.primary)
+                .background(if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.amberSoft)
                 .clickable(
                     actionRunCallback<WidgetPlaybackAction>(
                         actionParametersOf(CMD_KEY to CMD_TOGGLE)
@@ -350,17 +345,19 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = playSymbol,
-                style = TextStyle(
-                    color = MorandiWidgetPalette.onPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Image(
+                provider = ImageProvider(
+                    if (snapshot.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+                ),
+                contentDescription = if (snapshot.isPlaying) "暂停" else "播放",
+                colorFilter = ColorFilter.tint(
+                    if (snapshot.isPlaying) VinylWidgetPalette.onAmber else VinylWidgetPalette.amber
+                ),
+                modifier = GlanceModifier.size(22.dp)
             )
         }
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(10.dp))
 
         Column(
             modifier = GlanceModifier
@@ -372,7 +369,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 text = title,
                 maxLines = 1,
                 style = TextStyle(
-                    color = MorandiWidgetPalette.onSurface,
+                    color = VinylWidgetPalette.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
@@ -385,7 +382,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 text = artist,
                 maxLines = 1,
                 style = TextStyle(
-                    color = MorandiWidgetPalette.muted,
+                    color = VinylWidgetPalette.muted,
                     fontSize = 10.sp,
                     textAlign = TextAlign.Center
                 )

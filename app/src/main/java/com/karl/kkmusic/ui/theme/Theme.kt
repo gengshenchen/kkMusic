@@ -1,311 +1,196 @@
 package com.karl.kkmusic.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.karl.kkmusic.domain.model.MusicArtistPreset
 import com.karl.kkmusic.domain.model.MusicThemeMode
 
+/**
+ * KK Music 「黑胶暗房 · Vinyl Amber」色彩系统（遵循 Google Material Design 3 Tonal Elevation 与 WCAG AA/AAA 对比度规范）：
+ * - 亮色：复古象牙纸 (#F6F2E9) / 暖白表面 (#FCF9F2) / 深焙咖啡墨 (#1C1815) / 次要文字 (#61574D, >6:1) / 琥珀铜金 (#B57630)
+ * - 暗夜：抬升暖炭灰底 (#181614) / 色调层级卡片 (#24201C) / 控件容器 (#302B25) / 暖象牙主字 (#F7F3EC, >15:1) /
+ *         高可读暖石次字 (#C4B9AC, >7:1) / 亮琥珀暖金 (#E5AE65, >8.5:1)
+ */
 @Immutable
 data class MusicSemanticColors(
+    val isDark: Boolean,
     val hairline: Color,
+    val subtleSurface: Color,
+    val elevatedSurface: Color,
     val cardBorder: Color,
     val navBg: Color,
-    val warmAccent: Color,
+    val amberAccent: Color,
+    val amberGlow: Color,
+    val heartActive: Color,
     val badgeBg: Color,
     val badgeText: Color,
-    val useSerifTitle: Boolean
+    val monoLabel: TextStyle
 )
 
-private data class PaletteBundle(
-    val scheme: ColorScheme,
-    val semantics: MusicSemanticColors
+private val VinylAmberLightScheme = lightColorScheme(
+    primary = Color(0xFFB57630),
+    onPrimary = Color(0xFFFFFCF7),
+    primaryContainer = Color(0xFFF3E5CF),
+    onPrimaryContainer = Color(0xFF472C0E),
+    secondary = Color(0xFF8C6239),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFECE1CE),
+    onSecondaryContainer = Color(0xFF3A2612),
+    background = Color(0xFFF6F2E9),
+    onBackground = Color(0xFF1C1815),
+    surface = Color(0xFFFCF9F2),
+    onSurface = Color(0xFF1C1815),
+    surfaceVariant = Color(0xFFEBE4D7),
+    onSurfaceVariant = Color(0xFF61574D),
+    outline = Color(0xFFC8BEAC),
+    outlineVariant = Color(0xFFE3DAC9)
 )
 
-private fun buildPalette(preset: MusicArtistPreset, isDark: Boolean): PaletteBundle {
-    return when (preset) {
-        MusicArtistPreset.MORANDI, MusicArtistPreset.DYNAMIC -> if (!isDark) {
-            val sage = Color(0xFF6D8276)
-            val terracotta = Color(0xFFB57367)
-            PaletteBundle(
-                scheme = lightColorScheme(
-                    primary = sage,
-                    onPrimary = Color.White,
-                    primaryContainer = Color(0xFFE5ECE7),
-                    onPrimaryContainer = Color(0xFF2D3C34),
-                    secondary = terracotta,
-                    onSecondary = Color.White,
-                    secondaryContainer = Color(0xFFF3E6E3),
-                    onSecondaryContainer = Color(0xFF5E3129),
-                    background = Color(0xFFF5F1EB),
-                    onBackground = Color(0xFF3A3531),
-                    surface = Color(0xFFFBF9F5),
-                    onSurface = Color(0xFF3A3531),
-                    surfaceVariant = Color(0xFFEDE8E0),
-                    onSurfaceVariant = Color(0xFF958D84),
-                    outline = Color(0xFFD9D2C8),
-                    outlineVariant = Color(0xFFE8E2D9)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFFE8E2D9),
-                    cardBorder = Color(0x0D3A3531),
-                    navBg = Color(0xFFF8F5F0),
-                    warmAccent = terracotta,
-                    badgeBg = Color(0x1A6D8276),
-                    badgeText = sage,
-                    useSerifTitle = true
-                )
-            )
-        } else {
-            val sage = Color(0xFF93AE9E)
-            val terracotta = Color(0xFFCF8D81)
-            PaletteBundle(
-                scheme = darkColorScheme(
-                    primary = sage,
-                    onPrimary = Color(0xFF161D19),
-                    primaryContainer = Color(0xFF25302A),
-                    onPrimaryContainer = Color(0xFFD5E6DC),
-                    secondary = terracotta,
-                    onSecondary = Color(0xFF261714),
-                    secondaryContainer = Color(0xFF352421),
-                    onSecondaryContainer = Color(0xFFF4D4CE),
-                    background = Color(0xFF171513),
-                    onBackground = Color(0xFFEDE7DF),
-                    surface = Color(0xFF201D1A),
-                    onSurface = Color(0xFFEDE7DF),
-                    surfaceVariant = Color(0xFF292521),
-                    onSurfaceVariant = Color(0xFF8D857C),
-                    outline = Color(0xFF453F39),
-                    outlineVariant = Color(0xFF2C2824)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFF2C2824),
-                    cardBorder = Color(0x10EDE7DF),
-                    navBg = Color(0xFF1B1816),
-                    warmAccent = terracotta,
-                    badgeBg = Color(0x2293AE9E),
-                    badgeText = sage,
-                    useSerifTitle = true
-                )
-            )
-        }
+private val VinylAmberDarkScheme = darkColorScheme(
+    primary = Color(0xFFE5AE65),
+    onPrimary = Color(0xFF1F160A),
+    primaryContainer = Color(0xFF3E2E1A),
+    onPrimaryContainer = Color(0xFFFBE5C6),
+    secondary = Color(0xFFD1A46E),
+    onSecondary = Color(0xFF1F160A),
+    secondaryContainer = Color(0xFF33291E),
+    onSecondaryContainer = Color(0xFFF0DFC8),
+    background = Color(0xFF181614),
+    onBackground = Color(0xFFF7F3EC),
+    surface = Color(0xFF24201C),
+    onSurface = Color(0xFFF7F3EC),
+    surfaceVariant = Color(0xFF302B25),
+    onSurfaceVariant = Color(0xFFC4B9AC),
+    outline = Color(0xFF635A50),
+    outlineVariant = Color(0xFF3B352E)
+)
 
-        MusicArtistPreset.WU_GUANZHONG -> if (!isDark) {
-            val vermilion = Color(0xFFC2493A)
-            val bamboo = Color(0xFF467969)
-            PaletteBundle(
-                scheme = lightColorScheme(
-                    primary = vermilion,
-                    onPrimary = Color.White,
-                    primaryContainer = Color(0xFFF8E7E4),
-                    onPrimaryContainer = Color(0xFF6B2219),
-                    secondary = bamboo,
-                    onSecondary = Color.White,
-                    background = Color(0xFFF9F7F3),
-                    onBackground = Color(0xFF282A2C),
-                    surface = Color(0xFFFFFFFF),
-                    onSurface = Color(0xFF282A2C),
-                    surfaceVariant = Color(0xFFF1EDE6),
-                    onSurfaceVariant = Color(0xFF8B8F8C),
-                    outlineVariant = Color(0xFFECE8E0)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFFECE8E0),
-                    cardBorder = Color(0x0A282A2C),
-                    navBg = Color(0xFFFAF8F5),
-                    warmAccent = vermilion,
-                    badgeBg = Color(0x18467969),
-                    badgeText = bamboo,
-                    useSerifTitle = true
-                )
-            )
-        } else {
-            val vermilion = Color(0xFFDE6E5E)
-            val bamboo = Color(0xFF75AE9B)
-            PaletteBundle(
-                scheme = darkColorScheme(
-                    primary = vermilion,
-                    onPrimary = Color(0xFF1E1210),
-                    primaryContainer = Color(0xFF3A211E),
-                    onPrimaryContainer = Color(0xFFFAD8D2),
-                    secondary = bamboo,
-                    onSecondary = Color(0xFF11201B),
-                    background = Color(0xFF121314),
-                    onBackground = Color(0xFFEAE7E0),
-                    surface = Color(0xFF1A1B1D),
-                    onSurface = Color(0xFFEAE7E0),
-                    surfaceVariant = Color(0xFF242628),
-                    onSurfaceVariant = Color(0xFF838886),
-                    outlineVariant = Color(0xFF26282A)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFF26282A),
-                    cardBorder = Color(0x0DFFFFFF),
-                    navBg = Color(0xFF151618),
-                    warmAccent = vermilion,
-                    badgeBg = Color(0x2275AE9B),
-                    badgeText = bamboo,
-                    useSerifTitle = true
-                )
-            )
-        }
+private val MonoSpecStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontSize = 10.5.sp,
+    fontWeight = FontWeight.Medium,
+    letterSpacing = 0.45.sp
+)
 
-        MusicArtistPreset.SONG_RUYAO -> if (!isDark) {
-            val celadon = Color(0xFF557D82)
-            val seal = Color(0xFFB55D50)
-            PaletteBundle(
-                scheme = lightColorScheme(
-                    primary = celadon,
-                    onPrimary = Color.White,
-                    primaryContainer = Color(0xFFE1ECEE),
-                    onPrimaryContainer = Color(0xFF1E373A),
-                    secondary = seal,
-                    onSecondary = Color.White,
-                    background = Color(0xFFF5F3EC),
-                    onBackground = Color(0xFF2D3838),
-                    surface = Color(0xFFFCFBF7),
-                    onSurface = Color(0xFF2D3838),
-                    surfaceVariant = Color(0xFFEBE8DF),
-                    onSurfaceVariant = Color(0xFF828E8D),
-                    outlineVariant = Color(0xFFE5E2D9)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFFE5E2D9),
-                    cardBorder = Color(0x14557D82),
-                    navBg = Color(0xFFF8F6F0),
-                    warmAccent = seal,
-                    badgeBg = Color(0x18557D82),
-                    badgeText = celadon,
-                    useSerifTitle = true
-                )
-            )
-        } else {
-            val celadon = Color(0xFF80AEB3)
-            val seal = Color(0xFFD48073)
-            PaletteBundle(
-                scheme = darkColorScheme(
-                    primary = celadon,
-                    onPrimary = Color(0xFF0F1C1E),
-                    primaryContainer = Color(0xFF1F3033),
-                    onPrimaryContainer = Color(0xFFD0E6E8),
-                    secondary = seal,
-                    onSecondary = Color(0xFF261614),
-                    background = Color(0xFF111617),
-                    onBackground = Color(0xFFE7ECEB),
-                    surface = Color(0xFF182022),
-                    onSurface = Color(0xFFE7ECEB),
-                    surfaceVariant = Color(0xFF212B2D),
-                    onSurfaceVariant = Color(0xFF7E8F90),
-                    outlineVariant = Color(0xFF232E30)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFF232E30),
-                    cardBorder = Color(0x1780AEB3),
-                    navBg = Color(0xFF141A1C),
-                    warmAccent = seal,
-                    badgeBg = Color(0x2280AEB3),
-                    badgeText = celadon,
-                    useSerifTitle = true
-                )
-            )
-        }
+private val LightSemantics = MusicSemanticColors(
+    isDark = false,
+    hairline = Color(0xFFE3DAC9),
+    subtleSurface = Color(0xFFEDE6DA),
+    elevatedSurface = Color(0xFFFCF9F2),
+    cardBorder = Color(0x1C1C1815),
+    navBg = Color(0xFFF8F4EC),
+    amberAccent = Color(0xFFB57630),
+    amberGlow = Color(0x2AB57630),
+    heartActive = Color(0xFFC45541),
+    badgeBg = Color(0x1EB57630),
+    badgeText = Color(0xFF8C581E),
+    monoLabel = MonoSpecStyle
+)
 
-        MusicArtistPreset.KENYA_HARA -> if (!isDark) {
-            val red = Color(0xFFB84A3E)
-            PaletteBundle(
-                scheme = lightColorScheme(
-                    primary = red,
-                    onPrimary = Color.White,
-                    primaryContainer = Color(0xFFF6EBE9),
-                    onPrimaryContainer = Color(0xFF69231C),
-                    background = Color(0xFFFAFAFA),
-                    onBackground = Color(0xFF1F1F1F),
-                    surface = Color(0xFFFFFFFF),
-                    onSurface = Color(0xFF1F1F1F),
-                    surfaceVariant = Color(0xFFF2F2EE),
-                    onSurfaceVariant = Color(0xFF959590),
-                    outlineVariant = Color(0xFFECECE8)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFFECECE8),
-                    cardBorder = Color(0xFFEFEFEB),
-                    navBg = Color(0xFFFFFFFF),
-                    warmAccent = red,
-                    badgeBg = Color(0x14B84A3E),
-                    badgeText = red,
-                    useSerifTitle = false
-                )
-            )
-        } else {
-            val red = Color(0xFFDA6C5F)
-            PaletteBundle(
-                scheme = darkColorScheme(
-                    primary = red,
-                    onPrimary = Color(0xFF1A100F),
-                    primaryContainer = Color(0xFF331E1C),
-                    onPrimaryContainer = Color(0xFFF5D5D0),
-                    background = Color(0xFF0F0F0F),
-                    onBackground = Color(0xFFECECE8),
-                    surface = Color(0xFF161616),
-                    onSurface = Color(0xFFECECE8),
-                    surfaceVariant = Color(0xFF20201E),
-                    onSurfaceVariant = Color(0xFF777772),
-                    outlineVariant = Color(0xFF242422)
-                ),
-                semantics = MusicSemanticColors(
-                    hairline = Color(0xFF242422),
-                    cardBorder = Color(0xFF232321),
-                    navBg = Color(0xFF121212),
-                    warmAccent = red,
-                    badgeBg = Color(0x1ADA6C5F),
-                    badgeText = red,
-                    useSerifTitle = false
-                )
-            )
-        }
-    }
-}
+private val DarkSemantics = MusicSemanticColors(
+    isDark = true,
+    hairline = Color(0xFF3A342D),
+    subtleSurface = Color(0xFF2F2A24),
+    elevatedSurface = Color(0xFF24201C),
+    cardBorder = Color(0x24F7F3EC),
+    navBg = Color(0xFF1E1B18),
+    amberAccent = Color(0xFFE5AE65),
+    amberGlow = Color(0x3DE5AE65),
+    heartActive = Color(0xFFEA7D68),
+    badgeBg = Color(0x2BE5AE65),
+    badgeText = Color(0xFFF0C281),
+    monoLabel = MonoSpecStyle
+)
 
-val LocalMusicColors = staticCompositionLocalOf {
-    buildPalette(MusicArtistPreset.MORANDI, isDark = false).semantics
-}
+val LocalMusicColors = staticCompositionLocalOf { LightSemantics }
 
-private fun buildTypography(useSerifTitle: Boolean): Typography {
-    val titleFamily = if (useSerifTitle) FontFamily.Serif else FontFamily.SansSerif
-    return Typography(
-        headlineSmall = TextStyle(fontFamily = titleFamily, fontSize = 22.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp, letterSpacing = 0.8.sp),
-        titleLarge = TextStyle(fontFamily = titleFamily, fontSize = 19.sp, fontWeight = FontWeight.Medium, lineHeight = 25.sp, letterSpacing = 0.5.sp),
-        titleMedium = TextStyle(fontFamily = titleFamily, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, letterSpacing = 0.35.sp),
-        titleSmall = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp, letterSpacing = 0.25.sp),
-        bodyLarge = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.Normal, lineHeight = 22.sp, letterSpacing = 0.25.sp),
-        bodyMedium = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp, letterSpacing = 0.2.sp),
-        bodySmall = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal, lineHeight = 16.sp, letterSpacing = 0.2.sp),
-        labelLarge = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp, letterSpacing = 0.35.sp),
-        labelMedium = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal, lineHeight = 15.sp, letterSpacing = 0.25.sp),
-        labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Normal, lineHeight = 13.sp, letterSpacing = 0.2.sp)
+private val VinylEditorialTypography = Typography(
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontSize = 23.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 30.sp,
+        letterSpacing = 0.5.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 28.sp,
+        letterSpacing = 0.4.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontSize = 16.5.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 23.sp,
+        letterSpacing = 0.3.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 14.5.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 20.sp,
+        letterSpacing = 0.15.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 22.sp,
+        letterSpacing = 0.15.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 19.5.sp,
+        letterSpacing = 0.15.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 17.sp,
+        letterSpacing = 0.2.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 18.sp,
+        letterSpacing = 0.3.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Normal,
+        lineHeight = 16.sp,
+        letterSpacing = 0.25.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 14.sp,
+        letterSpacing = 0.4.sp
     )
-}
+)
 
 @Composable
 fun KkMusicTheme(
     themeMode: MusicThemeMode = MusicThemeMode.SYSTEM,
-    artistPreset: MusicArtistPreset = MusicArtistPreset.MORANDI,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -313,18 +198,13 @@ fun KkMusicTheme(
         MusicThemeMode.LIGHT -> false
         MusicThemeMode.DARK -> true
     }
-    val context = LocalContext.current
-    val bundle = buildPalette(artistPreset, isDark)
-    val scheme = if (artistPreset == MusicArtistPreset.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        bundle.scheme
-    }
+    val scheme = if (isDark) VinylAmberDarkScheme else VinylAmberLightScheme
+    val semantics = if (isDark) DarkSemantics else LightSemantics
 
-    CompositionLocalProvider(LocalMusicColors provides bundle.semantics) {
+    CompositionLocalProvider(LocalMusicColors provides semantics) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = buildTypography(bundle.semantics.useSerifTitle),
+            typography = VinylEditorialTypography,
             content = content
         )
     }

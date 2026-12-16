@@ -16,7 +16,6 @@ import com.karl.kkmusic.domain.model.ArtistGroup
 import com.karl.kkmusic.domain.model.CloudServerConfig
 import com.karl.kkmusic.domain.model.CloudServerType
 import com.karl.kkmusic.domain.model.FolderGroup
-import com.karl.kkmusic.domain.model.MusicArtistPreset
 import com.karl.kkmusic.domain.model.MusicThemeMode
 import com.karl.kkmusic.domain.model.MusicUserPreferences
 import com.karl.kkmusic.domain.model.PlaybackUiState
@@ -126,6 +125,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 记录每首歌当前已加入哪些自建歌单，用于在「加入歌单」弹窗中支持勾选与取消移出。 */
+    val trackPlaylistIds: StateFlow<Map<String, Set<Long>>> = dao.observeAllPlaylistTracks()
+        .map { rows ->
+            rows.groupBy({ it.trackId }, { it.playlistId })
+                .mapValues { it.value.toSet() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val recentHistory: StateFlow<List<Track>> = combine(
         dao.observeRecentHistory(),
@@ -246,9 +253,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String, playlistName: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.removeTrackFromPlaylist(playlistId, trackId)
+            if (!playlistName.isNullOrBlank()) {
+                _statusBanner.value = "已从歌单「$playlistName」移出"
+            }
         }
     }
 
@@ -448,10 +458,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // 偏好与缓存操作
     fun setThemeMode(mode: MusicThemeMode) {
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
-    }
-
-    fun setArtistPreset(preset: MusicArtistPreset) {
-        viewModelScope.launch { prefsStore.setArtistPreset(preset) }
     }
 
     fun setCoverTintEnabled(enabled: Boolean) {

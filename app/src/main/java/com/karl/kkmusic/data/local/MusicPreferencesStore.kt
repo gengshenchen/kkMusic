@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.karl.kkmusic.domain.model.MusicArtistPreset
 import com.karl.kkmusic.domain.model.MusicThemeMode
 import com.karl.kkmusic.domain.model.MusicUserPreferences
 import com.karl.kkmusic.domain.model.PlayMode
@@ -23,7 +22,6 @@ class MusicPreferencesStore(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
-        val ARTIST_PRESET = stringPreferencesKey("artist_preset")
         val COVER_TINT = booleanPreferencesKey("cover_tint")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
         val PLAY_MODE = stringPreferencesKey("play_mode")
@@ -54,8 +52,6 @@ class MusicPreferencesStore(private val context: Context) {
         MusicUserPreferences(
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { MusicThemeMode.valueOf(it) }.getOrNull() }
                 ?: MusicThemeMode.SYSTEM,
-            artistPreset = p[Keys.ARTIST_PRESET]?.let { runCatching { MusicArtistPreset.valueOf(it) }.getOrNull() }
-                ?: MusicArtistPreset.MORANDI,
             coverTintEnabled = p[Keys.COVER_TINT] ?: true,
             minDurationSeconds = p[Keys.MIN_DURATION_SEC] ?: 30,
             playMode = p[Keys.PLAY_MODE]?.let { runCatching { PlayMode.valueOf(it) }.getOrNull() }
@@ -68,10 +64,6 @@ class MusicPreferencesStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: MusicThemeMode) {
         context.musicDataStore.edit { it[Keys.THEME_MODE] = mode.name }
-    }
-
-    suspend fun setArtistPreset(preset: MusicArtistPreset) {
-        context.musicDataStore.edit { it[Keys.ARTIST_PRESET] = preset.name }
     }
 
     suspend fun setCoverTintEnabled(enabled: Boolean) {

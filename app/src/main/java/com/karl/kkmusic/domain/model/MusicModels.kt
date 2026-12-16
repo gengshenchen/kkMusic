@@ -212,18 +212,9 @@ enum class MusicThemeMode {
     SYSTEM, LIGHT, DARK
 }
 
-enum class MusicArtistPreset(val displayName: String) {
-    MORANDI("莫兰迪 · 鼠尾草"),
-    WU_GUANZHONG("吴冠中 · 水墨朱砂"),
-    SONG_RUYAO("宋画 · 汝窑天青"),
-    KENYA_HARA("原研哉 · 素白极简"),
-    DYNAMIC("跟随系统")
-}
-
 @Immutable
 data class MusicUserPreferences(
     val themeMode: MusicThemeMode = MusicThemeMode.SYSTEM,
-    val artistPreset: MusicArtistPreset = MusicArtistPreset.MORANDI,
     val coverTintEnabled: Boolean = true,
     val minDurationSeconds: Int = 30,
     val playMode: PlayMode = PlayMode.ORDER,

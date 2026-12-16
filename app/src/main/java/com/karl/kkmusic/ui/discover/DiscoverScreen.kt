@@ -26,22 +26,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,10 +50,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karl.kkmusic.data.remote.PodcastRssClient
 import com.karl.kkmusic.data.remote.RadioBrowserClient
@@ -71,7 +65,11 @@ import com.karl.kkmusic.domain.model.Track
 import com.karl.kkmusic.ui.MusicViewModel
 import com.karl.kkmusic.ui.components.AddToPlaylistDialog
 import com.karl.kkmusic.ui.components.AlbumArtworkBox
+import com.karl.kkmusic.ui.components.AudioEqualizerBars
 import com.karl.kkmusic.ui.components.CloudServerEditorDialog
+import com.karl.kkmusic.ui.components.EditorialPill
+import com.karl.kkmusic.ui.components.EditorialSearchBar
+import com.karl.kkmusic.ui.components.MusicIcons
 import com.karl.kkmusic.ui.components.TrackRowItem
 import com.karl.kkmusic.ui.components.formatDuration
 import com.karl.kkmusic.ui.theme.LocalMusicColors
@@ -89,17 +87,22 @@ fun DiscoverScreen(
     val musicColors = LocalMusicColors.current
     var currentSubTab by rememberSaveable { mutableStateOf(DiscoverSubTab.CLOUD) }
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val trackPlaylistIds by viewModel.trackPlaylistIds.collectAsStateWithLifecycle()
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
 
     trackForPlaylist?.let { target ->
         AddToPlaylistDialog(
             track = target,
             playlists = playlists,
+            includedPlaylistIds = trackPlaylistIds[target.id].orEmpty(),
             onDismiss = { trackForPlaylist = null },
             onCreatePlaylist = { viewModel.createPlaylist(it) },
-            onSelectPlaylist = { pl ->
-                viewModel.addTrackToPlaylist(pl.id, pl.name, target)
-                trackForPlaylist = null
+            onTogglePlaylist = { pl, currentlyIncluded ->
+                if (currentlyIncluded) {
+                    viewModel.removeTrackFromPlaylist(pl.id, target.id, pl.name)
+                } else {
+                    viewModel.addTrackToPlaylist(pl.id, pl.name, target)
+                }
             }
         )
     }
@@ -107,27 +110,27 @@ fun DiscoverScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        Column(modifier = Modifier.padding(top = 14.dp, bottom = 8.dp)) {
+        Column(modifier = Modifier.padding(top = 16.dp, bottom = 10.dp)) {
             Text(
                 text = "发现",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "私有云无损直连 · 全球零广告电台 · 开源播客 RSS",
-                style = MaterialTheme.typography.bodySmall,
+                text = "PRIVATE CLOUD · RADIO · OPEN PODCAST",
+                style = musicColors.monoLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // 清秀子导航
+        // 清雅子导航
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
+            horizontalArrangement = Arrangement.spacedBy(26.dp)
         ) {
             DiscoverSubTab.entries.forEach { tab ->
                 val selected = tab == currentSubTab
@@ -144,15 +147,15 @@ fun DiscoverScreen(
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     Box(
                         modifier = Modifier
-                            .size(width = if (selected) 18.dp else 0.dp, height = 2.dp)
+                            .size(width = if (selected) 18.dp else 0.dp, height = 1.8.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(musicColors.amberAccent)
                     )
                 }
             }
@@ -247,7 +250,7 @@ private fun PrivateCloudTab(
                     )
                     Text(
                         text = webDavListing?.currentUrl ?: opened.baseUrl,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = musicColors.monoLabel,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -255,80 +258,76 @@ private fun PrivateCloudTab(
                 }
                 if (cloudTracks.isNotEmpty()) {
                     TextButton(onClick = { viewModel.playback.playQueue(cloudTracks, 0) }) {
-                        Text("播放全部")
+                        Text("播放全部", color = musicColors.amberAccent)
                     }
                 }
             }
 
             if (opened.type == CloudServerType.SUBSONIC) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = subsonicSearch,
-                        onValueChange = { subsonicSearch = it },
-                        placeholder = { Text("搜索 Navidrome / Subsonic 曲库") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { viewModel.searchSubsonic(opened, subsonicSearch) }) {
-                        Text("搜索")
-                    }
-                }
+                EditorialSearchBar(
+                    value = subsonicSearch,
+                    onValueChange = { subsonicSearch = it },
+                    placeholder = "搜索 Navidrome / Subsonic 曲库",
+                    trailingActionLabel = "搜索",
+                    onTrailingAction = { viewModel.searchSubsonic(opened, subsonicSearch) },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
             }
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                 ) {
                     val folders = webDavListing?.folders.orEmpty()
                     if (folders.isNotEmpty()) {
                         items(folders, key = { it.resolvedUrl }) { dir ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(0.5.dp, musicColors.cardBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        webDavBackStack.add(dir.resolvedUrl)
-                                        viewModel.openWebDavFolder(opened, dir.resolvedUrl)
-                                    }
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            webDavBackStack.add(dir.resolvedUrl)
+                                            viewModel.openWebDavFolder(opened, dir.resolvedUrl)
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "◫",
-                                        fontSize = 16.sp,
-                                        color = MaterialTheme.colorScheme.primary
+                                    Icon(
+                                        imageVector = MusicIcons.FolderOutline,
+                                        contentDescription = null,
+                                        tint = musicColors.amberAccent,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = dir.name,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = "›",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Icon(
+                                        imageVector = MusicIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
+                                HorizontalDivider(
+                                    color = musicColors.hairline.copy(alpha = 0.7f),
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = 38.dp)
+                                )
                             }
                         }
                     }
@@ -353,9 +352,12 @@ private fun PrivateCloudTab(
                             TrackRowItem(
                                 track = track,
                                 isActive = playbackState.currentTrack?.id == track.id,
+                                isPlaying = playbackState.isPlaying,
+                                isBuffering = playbackState.isBuffering,
                                 onClick = { viewModel.playback.playQueue(cloudTracks, idx) },
                                 onToggleFavorite = { viewModel.toggleFavorite(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                showBottomDivider = idx < cloudTracks.lastIndex
                             )
                         }
                     }
@@ -385,9 +387,10 @@ private fun PrivateCloudTab(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
+                        tint = musicColors.amberAccent,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("添加私有云")
+                    Text("添加私有云", color = musicColors.amberAccent)
                 }
             }
         }
@@ -395,7 +398,7 @@ private fun PrivateCloudTab(
         if (servers.isEmpty()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.6.dp, musicColors.cardBorder),
                     modifier = Modifier.fillMaxWidth()
@@ -405,16 +408,16 @@ private fun PrivateCloudTab(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "把你的 NAS / 私人云变成无损云音乐",
+                            text = "把你的 NAS / 私人云变成无损音乐库",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "原生支持 Navidrome / OpenSubsonic（支持原码流、搜索与远程歌词）及 WebDAV（群晖、飞牛 fnOS、Alist、Nextcloud），配合 512MB 边听边缓存，出差地铁也能畅听。",
+                            text = "原生支持 Navidrome / OpenSubsonic（原码流直连、搜索与远程歌词）及 WebDAV（群晖、飞牛 fnOS、Alist、Nextcloud），配合 512MB 稳定边听边缓存。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(onClick = { showAddDialog = true }) {
-                            Text("配置第一个私有云")
+                            Text("配置私有云")
                         }
                     }
                 }
@@ -422,12 +425,12 @@ private fun PrivateCloudTab(
         } else {
             items(servers, key = { it.id }) { server ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.6.dp, musicColors.cardBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             activeServer = server
                             subsonicSearch = ""
@@ -445,7 +448,7 @@ private fun PrivateCloudTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = server.name,
@@ -453,17 +456,11 @@ private fun PrivateCloudTab(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = musicColors.badgeBg
-                                ) {
-                                    Text(
-                                        text = if (server.type == CloudServerType.SUBSONIC) "Subsonic" else "WebDAV",
-                                        fontSize = 9.sp,
-                                        color = musicColors.badgeText,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
+                                Text(
+                                    text = if (server.type == CloudServerType.SUBSONIC) "SUBSONIC" else "WEBDAV",
+                                    style = musicColors.monoLabel,
+                                    color = musicColors.badgeText
+                                )
                             }
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
@@ -522,43 +519,33 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
-                    placeholder = { Text("搜索全球免费无广告电台（如 Jazz / BBC / Lofi）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { viewModel.searchRadio(searchText) },
-                    enabled = searchText.isNotBlank()
-                ) {
-                    Icon(imageVector = Icons.Default.Search, contentDescription = "搜索电台")
-                }
-            }
+            EditorialSearchBar(
+                value = searchText,
+                onValueChange = { searchText = it },
+                placeholder = "搜索全球免费无广告电台（如 Jazz / BBC / 音乐之声）",
+                trailingActionLabel = "搜索",
+                onTrailingAction = { viewModel.searchRadio(searchText) }
+            )
         }
 
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
                 items(RadioBrowserClient.CURATED_TAGS) { (tagKey, label) ->
-                    FilterChip(
+                    EditorialPill(
+                        label = label,
                         selected = selectedTag == tagKey,
                         onClick = {
                             selectedTag = tagKey
                             searchText = ""
                             viewModel.loadRadioByTag(tagKey)
-                        },
-                        label = { Text(label) }
+                        }
                     )
                 }
             }
@@ -567,7 +554,7 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
         if (favoriteRadios.isNotEmpty()) {
             item {
                 Text(
-                    text = "我的收藏电台 (${favoriteRadios.size})",
+                    text = "收藏电台 (${favoriteRadios.size})",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -579,7 +566,7 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(0.5.dp, musicColors.cardBorder),
+                            border = BorderStroke(0.6.dp, musicColors.cardBorder),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
@@ -589,12 +576,13 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text(
-                                    text = "●",
-                                    fontSize = 8.sp,
-                                    color = musicColors.warmAccent
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(musicColors.amberAccent)
                                 )
                                 Text(
                                     text = st.name,
@@ -614,25 +602,33 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
+                        .padding(vertical = 36.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
             }
         } else if (stations.isEmpty()) {
             item {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(vertical = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = "暂无匹配电台，请切换标签或检查网络",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    TextButton(onClick = { viewModel.loadRadioByTag(selectedTag) }) {
+                        Text("重新加载", color = musicColors.amberAccent)
+                    }
                 }
             }
         } else {
@@ -640,6 +636,9 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
                 RadioStationRow(
                     station = station,
                     isActive = playbackState.currentTrack?.id == "radio:${station.uuid}",
+                    isPlaying = playbackState.isPlaying,
+                    isBuffering = playbackState.isBuffering,
+                    showDivider = idx < stations.lastIndex,
                     onPlay = {
                         viewModel.playback.playQueue(stations.map { it.toTrack() }, idx)
                     },
@@ -654,78 +653,114 @@ private fun RadioBrowserTab(viewModel: MusicViewModel) {
 private fun RadioStationRow(
     station: RadioStationItem,
     isActive: Boolean,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    showDivider: Boolean,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
     val musicColors = LocalMusicColors.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, musicColors.cardBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onPlay)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isActive) musicColors.badgeBg.copy(alpha = 0.65f) else Color.Transparent)
+                .clickable(onClick = onPlay)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AlbumArtworkBox(
                 artworkUri = station.faviconUrl,
                 titleFallback = station.name,
                 size = 44.dp,
-                cornerRadius = 10.dp
+                cornerRadius = 6.dp,
+                isSpinning = isActive && isPlaying
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = station.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = musicColors.badgeBg
-                    ) {
-                        Text(
-                            text = buildString {
-                                append("LIVE")
-                                if (station.isHls) append(" · HLS")
-                                else if (station.codec.isNotBlank() && !station.codec.equals("UNKNOWN", true)) append(" · ${station.codec}")
-                                if (station.bitrate > 0) append(" ${station.bitrate}k")
-                            },
-                            fontSize = 8.5.sp,
-                            color = musicColors.badgeText,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
+                    if (isActive) {
+                        when {
+                            isBuffering -> CircularProgressIndicator(
+                                strokeWidth = 1.6.dp,
+                                color = musicColors.amberAccent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            isPlaying -> AudioEqualizerBars(
+                                isPlaying = true,
+                                barCount = 3,
+                                barWidth = 2.dp,
+                                maxHeight = 11.dp,
+                                color = musicColors.amberAccent
+                            )
+                            else -> Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(musicColors.amberAccent)
+                            )
+                        }
                     }
                     Text(
-                        text = station.country.ifBlank { station.tags },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = station.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isActive) musicColors.amberAccent else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = when {
+                            isActive && isBuffering -> "连接中…"
+                            isActive && isPlaying -> "直播中"
+                            else -> buildString {
+                                append("LIVE")
+                                if (station.isHls) append(" · HLS")
+                                else if (station.codec.isNotBlank() && !station.codec.equals("UNKNOWN", true)) append(" · ${station.codec}")
+                                if (station.bitrate > 0) append(" ${station.bitrate}k")
+                            }
+                        },
+                        style = musicColors.monoLabel,
+                        color = musicColors.badgeText
+                    )
+                    val meta = station.country.ifBlank { station.tags }
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = "· $meta",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    imageVector = if (station.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    imageVector = if (station.isFavorite) MusicIcons.HeartFilled else MusicIcons.HeartOutline,
                     contentDescription = "收藏电台",
-                    tint = if (station.isFavorite) musicColors.warmAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (station.isFavorite) musicColors.heartActive
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                color = musicColors.hairline,
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = 62.dp)
+            )
         }
     }
 }
@@ -768,7 +803,7 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                     )
                     Text(
                         text = activeFeed.author.ifBlank { "RSS 播客 · 自动断点续播" },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -776,33 +811,34 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                 }
             }
 
+            HorizontalDivider(color = musicColors.hairline, thickness = 0.5.dp)
+
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
                 ) {
                     itemsIndexed(episodes, key = { idx, ep -> "${ep.guid}_$idx" }) { idx, ep ->
                         val track = remember(ep) { ep.toTrack() }
                         val isActive = playbackState.currentTrack?.id == track.id
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(0.5.dp, musicColors.cardBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    viewModel.playback.playQueue(episodes.map { it.toTrack() }, idx)
-                                }
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isActive) musicColors.badgeBg.copy(alpha = 0.55f) else Color.Transparent)
+                                    .clickable {
+                                        viewModel.playback.playQueue(episodes.map { it.toTrack() }, idx)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -810,7 +846,7 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                                         text = ep.title,
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        color = if (isActive) musicColors.amberAccent else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -822,17 +858,37 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                                                 if (isNotEmpty()) append(" · ")
                                                 append(formatDuration(ep.durationMs))
                                             }
-                                        }.ifBlank { "点击收听（自动记忆进度）" },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        }.ifBlank { "点击收听（自动记忆断点）" },
+                                        style = musicColors.monoLabel,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "播放",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                when {
+                                    isActive && playbackState.isBuffering -> CircularProgressIndicator(
+                                        strokeWidth = 1.8.dp,
+                                        color = musicColors.amberAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    isActive && playbackState.isPlaying -> AudioEqualizerBars(
+                                        isPlaying = true,
+                                        barCount = 3,
+                                        barWidth = 2.2.dp,
+                                        maxHeight = 14.dp,
+                                        color = musicColors.amberAccent
+                                    )
+                                    else -> Icon(
+                                        imageVector = MusicIcons.Play,
+                                        contentDescription = "播放",
+                                        tint = musicColors.amberAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            if (idx < episodes.lastIndex) {
+                                HorizontalDivider(
+                                    color = musicColors.hairline.copy(alpha = 0.7f),
+                                    thickness = 0.5.dp
                                 )
                             }
                         }
@@ -849,47 +905,36 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = rssInput,
-                    onValueChange = { rssInput = it },
-                    placeholder = { Text("粘贴任意公开播客 RSS 2.0 地址") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
+            EditorialSearchBar(
+                value = rssInput,
+                onValueChange = { rssInput = it },
+                placeholder = "粘贴任意公开播客 RSS 2.0 地址",
+                trailingActionLabel = "订阅",
+                onTrailingAction = {
+                    if (rssInput.trim().startsWith("http") && !isLoading) {
                         viewModel.subscribePodcastRss(rssInput)
                         rssInput = ""
-                    },
-                    enabled = rssInput.trim().startsWith("http") && !isLoading
-                ) {
-                    Text("订阅")
+                    }
                 }
-            }
+            )
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "一键试听公开播客源",
+                    text = "公开播客精选",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PodcastRssClient.STARTER_FEEDS.forEach { (title, _, url) ->
-                        FilterChip(
+                        EditorialPill(
+                            label = title,
                             selected = feeds.any { it.feedUrl == url },
-                            onClick = { viewModel.subscribePodcastRss(url) },
-                            label = { Text(title) }
+                            onClick = { viewModel.subscribePodcastRss(url) }
                         )
                     }
                 }
@@ -904,58 +949,55 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                         .padding(vertical = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
 
         item {
-            Text(
-                text = "已订阅播客 (${feeds.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column {
+                Text(
+                    text = "已订阅播客 (${feeds.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                HorizontalDivider(color = musicColors.hairline, thickness = 0.5.dp)
+            }
         }
 
         if (feeds.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, musicColors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "播客全部直接从开源 RSS 拉取，无平台贴片广告，播放时每 10 秒自动记忆断点。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(18.dp)
-                    )
-                }
+                Text(
+                    text = "直接拉取开源 RSS，无平台贴片广告，播放期间自动记忆断点。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 10.dp)
+                )
             }
         } else {
-            items(feeds, key = { it.id }) { feed ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, musicColors.cardBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            openedFeed = feed
-                            viewModel.loadPodcastEpisodes(feed)
-                        }
-                ) {
+            itemsIndexed(feeds, key = { _, it -> it.id }) { idx, feed ->
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                openedFeed = feed
+                                viewModel.loadPodcastEpisodes(feed)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AlbumArtworkBox(
                             artworkUri = feed.artworkUrl,
                             titleFallback = feed.title,
                             size = 48.dp,
-                            cornerRadius = 10.dp
+                            cornerRadius = 6.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -965,6 +1007,7 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = feed.author.ifBlank { feed.feedUrl },
                                 style = MaterialTheme.typography.bodySmall,
@@ -981,9 +1024,16 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "取消订阅",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                    if (idx < feeds.lastIndex) {
+                        HorizontalDivider(
+                            color = musicColors.hairline.copy(alpha = 0.7f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 64.dp)
+                        )
                     }
                 }
             }

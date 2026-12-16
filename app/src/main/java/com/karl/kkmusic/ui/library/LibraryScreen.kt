@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -40,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,13 +56,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karl.kkmusic.domain.model.Track
 import com.karl.kkmusic.ui.MusicViewModel
 import com.karl.kkmusic.ui.components.AddToPlaylistDialog
 import com.karl.kkmusic.ui.components.AlbumArtworkBox
+import com.karl.kkmusic.ui.components.EditorialSearchBar
+import com.karl.kkmusic.ui.components.MusicIcons
 import com.karl.kkmusic.ui.components.TrackRowItem
 import com.karl.kkmusic.ui.theme.LocalMusicColors
 
@@ -98,6 +97,7 @@ fun LibraryScreen(
     val isScanning by viewModel.isScanningLocal.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val trackPlaylistIds by viewModel.trackPlaylistIds.collectAsStateWithLifecycle()
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -144,11 +144,15 @@ fun LibraryScreen(
         AddToPlaylistDialog(
             track = target,
             playlists = playlists,
+            includedPlaylistIds = trackPlaylistIds[target.id].orEmpty(),
             onDismiss = { trackForPlaylist = null },
             onCreatePlaylist = { viewModel.createPlaylist(it) },
-            onSelectPlaylist = { pl ->
-                viewModel.addTrackToPlaylist(pl.id, pl.name, target)
-                trackForPlaylist = null
+            onTogglePlaylist = { pl, currentlyIncluded ->
+                if (currentlyIncluded) {
+                    viewModel.removeTrackFromPlaylist(pl.id, target.id, pl.name)
+                } else {
+                    viewModel.addTrackToPlaylist(pl.id, pl.name, target)
+                }
             }
         )
     }
@@ -158,6 +162,8 @@ fun LibraryScreen(
         GroupDetailView(
             selection = activeDetail,
             activeTrackId = playbackState.currentTrack?.id,
+            isPlaying = playbackState.isPlaying,
+            isBuffering = playbackState.isBuffering,
             onBack = { detailSelection = null },
             onPlayAll = { viewModel.playback.playQueue(activeDetail.tracks, 0) },
             onPlayTrack = { idx -> viewModel.playback.playQueue(activeDetail.tracks, idx) },
@@ -182,13 +188,13 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        // 顶部留白编辑感标题栏（与 KK Calendar 风格一脉相承）
+        // 顶部留白画廊标题栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 8.dp),
+                .padding(top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -199,8 +205,8 @@ fun LibraryScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = if (hasAudioPermission) "本地无损曲库 · ${localTracks.size} 首" else "纯净无广告 · 个人音乐馆",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = if (hasAudioPermission) "${localTracks.size} TRACKS · HI-FI LOCAL" else "VINYL ARCHIVE",
+                    style = musicColors.monoLabel,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -217,7 +223,7 @@ fun LibraryScreen(
                         imageVector = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
                         contentDescription = "搜索",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 if (hasAudioPermission) {
@@ -229,41 +235,39 @@ fun LibraryScreen(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "重新扫描",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenSettings)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = MusicIcons.SettingsOutline,
+                        contentDescription = "设置",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
 
         if (searchExpanded) {
-            OutlinedTextField(
+            EditorialSearchBar(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("搜索本地歌曲、歌手或专辑") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
+                placeholder = "搜索本地歌曲、歌手或专辑",
+                modifier = Modifier.padding(bottom = 10.dp)
             )
         }
 
-        // 清秀子导航条（无厚重背景，仅纤细色点标示）
+        // 清雅子导航条（无厚重胶囊，仅极细琥珀底杠）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LibrarySubTab.entries.forEach { tab ->
@@ -281,15 +285,15 @@ fun LibraryScreen(
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     Box(
                         modifier = Modifier
-                            .size(width = if (selected) 16.dp else 0.dp, height = 2.dp)
+                            .size(width = if (selected) 16.dp else 0.dp, height = 1.8.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(musicColors.amberAccent)
                     )
                 }
             }
@@ -305,7 +309,7 @@ fun LibraryScreen(
                 contentAlignment = Alignment.TopCenter
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.6.dp, musicColors.cardBorder),
                     modifier = Modifier.fillMaxWidth()
@@ -329,7 +333,7 @@ fun LibraryScreen(
                                 Text("授予音频权限")
                             }
                             OutlinedButton(onClick = onJumpToDiscover) {
-                                Text("先去听电台 / 私有云")
+                                Text("去听电台 / 私有云")
                             }
                         }
                     }
@@ -344,9 +348,13 @@ fun LibraryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
                     Text(
-                        text = "正在静默扫描本机音频…",
+                        text = "正在扫描本机音频…",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -363,7 +371,7 @@ fun LibraryScreen(
                 contentAlignment = Alignment.TopCenter
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.6.dp, musicColors.cardBorder),
                     modifier = Modifier.fillMaxWidth()
@@ -373,17 +381,17 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "本机曲库还是空的",
+                            text = "本机曲库为空",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "将音频放入手机 Music / Download 目录即可自动识别；你也可以直接在「发现」页挂载 Navidrome / WebDAV 私有云，或收听全球零广告网络电台与开源播客。",
+                            text = "将音频放入手机 Music / Download 目录即可自动识别；你也可以在「发现」页挂载 Navidrome / WebDAV 私有云，或收听全球零广告网络电台与开源播客。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = onJumpToDiscover) {
-                                Text("前往发现页")
+                                Text("前往发现")
                             }
                             OutlinedButton(onClick = { viewModel.scanLocalAudio() }) {
                                 Text("重新扫描")
@@ -399,24 +407,23 @@ fun LibraryScreen(
             LibrarySubTab.SONGS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
                 ) {
                     item(key = "play_bar") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 8.dp),
+                                .padding(bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    color = musicColors.amberAccent,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable {
@@ -428,25 +435,25 @@ fun LibraryScreen(
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.PlayArrow,
+                                            imageVector = MusicIcons.Play,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                         Text(
                                             text = "播放全部",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.onPrimary
                                         )
                                     }
                                 }
 
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                    color = musicColors.subtleSurface,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable {
@@ -455,18 +462,29 @@ fun LibraryScreen(
                                             }
                                         }
                                 ) {
-                                    Text(
-                                        text = "随机播放",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = MusicIcons.Shuffle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "随机",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
 
                             Text(
                                 text = "${filteredTracks.size} 首",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = musicColors.monoLabel,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -476,9 +494,12 @@ fun LibraryScreen(
                         TrackRowItem(
                             track = track,
                             isActive = playbackState.currentTrack?.id == track.id,
+                            isPlaying = playbackState.isPlaying,
+                            isBuffering = playbackState.isBuffering,
                             onClick = { viewModel.playback.playQueue(filteredTracks, idx) },
                             onToggleFavorite = { viewModel.toggleFavorite(track) },
-                            onAddToPlaylist = { trackForPlaylist = track }
+                            onAddToPlaylist = { trackForPlaylist = track },
+                            showBottomDivider = idx < filteredTracks.lastIndex
                         )
                     }
                 }
@@ -487,14 +508,14 @@ fun LibraryScreen(
             LibrarySubTab.ALBUMS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    items(albums, key = { it.name }) { album ->
-                        GroupRowCard(
+                    itemsIndexed(albums, key = { _, it -> it.name }) { idx, album ->
+                        GroupRowItem(
                             title = album.name,
                             subtitle = "${album.artist} · ${album.trackCount} 首",
                             artworkUri = album.artworkUri,
+                            showDivider = idx < albums.lastIndex,
                             onClick = {
                                 detailSelection = GroupDetailSelection(
                                     title = album.name,
@@ -511,14 +532,14 @@ fun LibraryScreen(
             LibrarySubTab.ARTISTS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    items(artists, key = { it.name }) { artist ->
-                        GroupRowCard(
+                    itemsIndexed(artists, key = { _, it -> it.name }) { idx, artist ->
+                        GroupRowItem(
                             title = artist.name,
-                            subtitle = "${artist.trackCount} 首本地歌曲",
+                            subtitle = "${artist.trackCount} 首本地曲目",
                             artworkUri = artist.artworkUri,
+                            showDivider = idx < artists.lastIndex,
                             onClick = {
                                 detailSelection = GroupDetailSelection(
                                     title = artist.name,
@@ -535,14 +556,14 @@ fun LibraryScreen(
             LibrarySubTab.FOLDERS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                 ) {
-                    items(folders, key = { it.fullPath }) { folder ->
-                        GroupRowCard(
+                    itemsIndexed(folders, key = { _, it -> it.fullPath }) { idx, folder ->
+                        GroupRowItem(
                             title = folder.folderName,
                             subtitle = "${folder.fullPath} · ${folder.trackCount} 首",
                             artworkUri = folder.tracks.firstNotNullOfOrNull { it.artworkUri },
+                            showDivider = idx < folders.lastIndex,
                             onClick = {
                                 detailSelection = GroupDetailSelection(
                                     title = folder.folderName,
@@ -560,33 +581,30 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun GroupRowCard(
+private fun GroupRowItem(
     title: String,
     subtitle: String,
     artworkUri: String?,
+    showDivider: Boolean,
     onClick: () -> Unit
 ) {
     val musicColors = LocalMusicColors.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, musicColors.cardBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AlbumArtworkBox(
                 artworkUri = artworkUri,
                 titleFallback = title,
                 size = 48.dp,
-                cornerRadius = 10.dp
+                cornerRadius = 6.dp
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(13.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -595,7 +613,7 @@ private fun GroupRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -604,10 +622,18 @@ private fun GroupRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = "›",
-                fontSize = 18.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                imageVector = MusicIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                color = musicColors.hairline.copy(alpha = 0.7f),
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = 65.dp)
             )
         }
     }
@@ -617,6 +643,8 @@ private fun GroupRowCard(
 private fun GroupDetailView(
     selection: GroupDetailSelection,
     activeTrackId: String?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onPlayTrack: (Int) -> Unit,
@@ -627,7 +655,7 @@ private fun GroupDetailView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
     ) {
         Row(
             modifier = Modifier
@@ -659,7 +687,7 @@ private fun GroupDetailView(
                 )
             }
             TextButton(onClick = onPlayAll) {
-                Text("播放全部")
+                Text("播放全部", color = musicColors.amberAccent)
             }
         }
 
@@ -667,16 +695,18 @@ private fun GroupDetailView(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
         ) {
             itemsIndexed(selection.tracks, key = { _, t -> t.id }) { idx, track ->
                 TrackRowItem(
                     track = track,
                     isActive = activeTrackId == track.id,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
                     onClick = { onPlayTrack(idx) },
                     onToggleFavorite = { onToggleFavorite(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    showBottomDivider = idx < selection.tracks.lastIndex
                 )
             }
         }

@@ -97,8 +97,7 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             KkMusicTheme(
-                themeMode = prefs.themeMode,
-                artistPreset = prefs.artistPreset
+                themeMode = prefs.themeMode
             ) {
                 KkMusicRoot(viewModel = viewModel)
             }
@@ -139,7 +138,6 @@ private fun KkMusicRoot(viewModel: MusicViewModel) {
         } else {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     Column(
                         modifier = Modifier
@@ -200,6 +198,15 @@ private fun KkMusicRoot(viewModel: MusicViewModel) {
                 onCollapse = { showFullPlayer = false }
             )
         }
+
+        // 将 SnackbarHost 置顶在全屏播放页之上，确保切换模式/电台异常提示随时可见
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (showFullPlayer) 108.dp else 72.dp)
+        )
     }
 }
 
@@ -244,17 +251,17 @@ private fun EditorialMusicBottomBar(
                     Text(
                         text = tab.label,
                         fontSize = 13.sp,
-                        letterSpacing = 1.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        letterSpacing = 1.2.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (selected) musicColors.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(5.dp))
                     Box(
                         modifier = Modifier
-                            .size(4.dp)
+                            .size(3.5.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) MaterialTheme.colorScheme.primary
+                                if (selected) musicColors.amberAccent
                                 else androidx.compose.ui.graphics.Color.Transparent
                             )
                     )

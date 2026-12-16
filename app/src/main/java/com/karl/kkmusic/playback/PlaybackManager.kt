@@ -275,13 +275,19 @@ class PlaybackManager(
 
             if (ctrl.isPlaying || (ctrl.playWhenReady && ctrl.playbackState == Player.STATE_BUFFERING)) {
                 if (isLive) {
-                    // 直播电台暂停时立即断流省电省流量
+                    // 直播电台暂停时立即断流省电省流量，重置本次直播收听计时
                     ctrl.stop()
                 } else {
                     flushPodcastPositionIfNeeded()
                     ctrl.pause()
                 }
-                _state.update { it.copy(isPlaying = false, isBuffering = false) }
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        positionMs = if (isLive) 0L else it.positionMs
+                    )
+                }
                 stopPositionTicker()
                 syncWidgetStateNow()
             } else {
@@ -430,6 +436,12 @@ class PlaybackManager(
             PlayMode.REPEAT_ONE -> PlayMode.SHUFFLE
             PlayMode.SHUFFLE -> PlayMode.ORDER
         }
+        val tip = when (next) {
+            PlayMode.ORDER -> "已切换：列表循环"
+            PlayMode.REPEAT_ONE -> "已切换：单曲循环"
+            PlayMode.SHUFFLE -> "已切换：随机播放"
+        }
+        _playbackMessage.tryEmit(tip)
         scope.launch {
             prefsStore.setPlayMode(next)
             _state.update { it.copy(playMode = next) }
@@ -498,13 +510,17 @@ class PlaybackManager(
             while (isActive) {
                 val ctrl = controller
                 if (ctrl != null && ctrl.isConnected) {
-                    val pos = ctrl.currentPosition.coerceAtLeast(0L)
+                    val cur = _state.value.currentTrack
+                    val pos = if (cur?.isLiveStream == true) {
+                        if (ctrl.isPlaying) _state.value.positionMs + 250L else _state.value.positionMs
+                    } else {
+                        ctrl.currentPosition.coerceAtLeast(0L)
+                    }
                     val dur = ctrl.duration.takeIf { it > 0 } ?: _state.value.durationMs
                     _state.update { it.copy(positionMs = pos, durationMs = dur) }
 
                     // 每 10 秒保存一次播客断点进度
                     tickCount++
-                    val cur = _state.value.currentTrack
                     if (tickCount % 40 == 0 && cur != null && cur.sourceType == TrackSourceType.PODCAST) {
                         withContext(Dispatchers.IO) {
                             dao.updateHistoryPosition(cur.id, pos, System.currentTimeMillis())
