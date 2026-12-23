@@ -39,6 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +74,8 @@ import coil3.toBitmap
 import com.karl.kkmusic.domain.lyric.LrcParser
 import com.karl.kkmusic.domain.model.LyricLine
 import com.karl.kkmusic.domain.model.PlayMode
+import com.karl.kkmusic.domain.model.TrackCommentItem
+import com.karl.kkmusic.domain.model.TrackSourceType
 import com.karl.kkmusic.ui.MusicViewModel
 import com.karl.kkmusic.ui.components.AddToPlaylistDialog
 import com.karl.kkmusic.ui.components.AudioEqualizerBars
@@ -95,6 +99,9 @@ fun FullPlayerScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val trackPlaylistIds by viewModel.trackPlaylistIds.collectAsStateWithLifecycle()
+    val trackComments by viewModel.trackComments.collectAsStateWithLifecycle()
+    val isLoadingComments by viewModel.isLoadingComments.collectAsStateWithLifecycle()
+    val commentsError by viewModel.commentsError.collectAsStateWithLifecycle()
 
     val track = playbackState.currentTrack
     if (track == null) {
@@ -106,6 +113,14 @@ fun FullPlayerScreen(
     var showSleepDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
+    var showCommentsSheet by remember { mutableStateOf(false) }
+    val supportsComments = track.sourceType == TrackSourceType.OPEN_CATALOG && track.remoteItemId.isNotBlank()
+
+    LaunchedEffect(track.id, showCommentsSheet) {
+        if (showCommentsSheet && supportsComments) {
+            viewModel.loadCommentsForTrack(track)
+        }
+    }
 
     // 参考网易云音乐 / Apple Music 真实沉浸背景：
     // 1. 有专辑封面时：直接使用真实封面大图 + Android 12+ 硬件高斯模糊 (85dp) + 柔雾遮罩层，100% 精准忠于黑胶图片色彩！
@@ -182,6 +197,21 @@ fun FullPlayerScreen(
             remainingMs = playbackState.sleepTimerRemainingMs,
             onDismiss = { showSleepDialog = false },
             onSelectMinutes = { viewModel.playback.setSleepTimerMinutes(it) }
+        )
+    }
+
+    if (showCommentsSheet && supportsComments) {
+        TrackCommentsBottomSheet(
+            trackTitle = track.title,
+            comments = trackComments,
+            isLoading = isLoadingComments,
+            errorMessage = commentsError,
+            onDismiss = { showCommentsSheet = false },
+            onRetry = { viewModel.loadCommentsForTrack(track, forceRefresh = true) },
+            onSeekToSeconds = { sec ->
+                viewModel.playback.seekTo(sec * 1000L)
+                showCommentsSheet = false
+            }
         )
     }
 
@@ -306,6 +336,14 @@ fun FullPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(fallbackBgBrush)
+            // 全屏播放页覆盖在主导航列表之上，必须拦截空白区域的触摸事件，防止点穿触发底层歌曲切换或收藏
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
     ) {
         // 网易云同款真实专辑图全屏硬件高斯模糊背景（Android 12+ 120fps 丝滑渲染）
         if (prefs.coverTintEnabled && !track.artworkUri.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -420,6 +458,16 @@ fun FullPlayerScreen(
                                 text = formatDuration(playbackState.sleepTimerRemainingMs),
                                 style = musicColors.monoLabel,
                                 color = musicColors.amberAccent
+                            )
+                        }
+                    }
+                    if (supportsComments) {
+                        IconButton(onClick = { showCommentsSheet = true }, modifier = Modifier.size(38.dp)) {
+                            Icon(
+                                imageVector = MusicIcons.CommentBubble,
+                                contentDescription = "查看曲目评论",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -545,6 +593,34 @@ fun FullPlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 28.dp)
                                 )
+                            } else if (supportsComments) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                    border = BorderStroke(0.6.dp, musicColors.hairline),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { showCommentsSheet = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = MusicIcons.CommentBubble,
+                                            contentDescription = null,
+                                            tint = musicColors.amberAccent,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "查看社区乐评",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -992,6 +1068,243 @@ private fun LyricStageView(
                             .clickable { onAdjustOffset(500L) }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 开放曲库（Audius）官方社区评论底部弹窗：支持作者赞过标识与时间点点击跳转。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackCommentsBottomSheet(
+    trackTitle: String,
+    comments: List<TrackCommentItem>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onSeekToSeconds: (Int) -> Unit
+) {
+    val musicColors = LocalMusicColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "社区乐评",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$trackTitle · Audius 开放社区",
+                        style = musicColors.monoLabel,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (comments.isNotEmpty()) {
+                    Text(
+                        text = "${comments.size} 条",
+                        style = musicColors.monoLabel,
+                        color = musicColors.amberAccent
+                    )
+                }
+            }
+
+            HorizontalDivider(color = musicColors.hairline, thickness = 0.5.dp)
+
+            when {
+                isLoading && comments.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 1.8.dp,
+                            color = musicColors.amberAccent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+                errorMessage != null && comments.isEmpty() -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "乐评加载失败：$errorMessage",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = onRetry) {
+                            Text("重试", color = musicColors.amberAccent)
+                        }
+                    }
+                }
+                comments.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "这首歌暂时还没有社区乐评",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(comments, key = { _, c -> c.id }) { idx, c ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        if (!c.avatarUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = c.avatarUrl,
+                                                contentDescription = c.authorName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = c.authorName.take(1).uppercase(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = musicColors.amberAccent
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = c.authorName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (c.isArtistReacted) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = musicColors.badgeBg
+                                                ) {
+                                                    Text(
+                                                        text = "作者赞过",
+                                                        style = musicColors.monoLabel,
+                                                        color = musicColors.amberAccent,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (c.createdAtDisplay.isNotBlank()) {
+                                                Text(
+                                                    text = c.createdAtDisplay,
+                                                    style = musicColors.monoLabel,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(4.dp))
+
+                                        Text(
+                                            text = c.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+
+                                        if (c.trackTimestampSec != null || c.reactCount > 0) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                c.trackTimestampSec?.let { sec ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = musicColors.badgeBg,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .clickable { onSeekToSeconds(sec) }
+                                                    ) {
+                                                        Text(
+                                                            text = "跳转 ${formatDuration(sec * 1000L)}",
+                                                            style = musicColors.monoLabel,
+                                                            color = musicColors.amberAccent,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (c.reactCount > 0) {
+                                                    Text(
+                                                        text = "♥ ${c.reactCount}",
+                                                        style = musicColors.monoLabel,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (idx < comments.lastIndex) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HorizontalDivider(
+                                        color = musicColors.hairline.copy(alpha = 0.65f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(start = 42.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

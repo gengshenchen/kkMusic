@@ -10,7 +10,11 @@ import com.karl.kkmusic.data.local.FavoriteTrackEntity
 import com.karl.kkmusic.data.local.PlaylistEntity
 import com.karl.kkmusic.data.local.PlaylistTrackEntity
 import com.karl.kkmusic.data.local.PodcastFeedEntity
+import com.karl.kkmusic.data.remote.AudiusClient
+import com.karl.kkmusic.data.remote.InternetArchiveClient
 import com.karl.kkmusic.data.remote.WebDavListing
+import com.karl.kkmusic.data.remote.catalog.CatalogRanking
+import com.karl.kkmusic.data.remote.catalog.CatalogSearchEngine
 import com.karl.kkmusic.domain.model.AlbumGroup
 import com.karl.kkmusic.domain.model.ArtistGroup
 import com.karl.kkmusic.domain.model.CloudServerConfig
@@ -24,9 +28,12 @@ import com.karl.kkmusic.domain.model.PodcastEpisodeItem
 import com.karl.kkmusic.domain.model.PodcastFeedItem
 import com.karl.kkmusic.domain.model.RadioStationItem
 import com.karl.kkmusic.domain.model.Track
+import com.karl.kkmusic.domain.model.TrackCommentItem
+import com.karl.kkmusic.domain.model.TrackSourceType
 import com.karl.kkmusic.playback.AudioCacheManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +42,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -157,6 +166,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLoadingCloud = MutableStateFlow(false)
     val isLoadingCloud: StateFlow<Boolean> = _isLoadingCloud.asStateFlow()
+
+    // 开放合法在线曲库（Audius Open Music API，含官方社区评论）
+    private val _rawOpenCatalogTracks = MutableStateFlow<List<Track>>(emptyList())
+    val openCatalogTracks: StateFlow<List<Track>> = combine(_rawOpenCatalogTracks, favoriteIds) { list, favs ->
+        list.map { it.copy(isFavorite = it.id in favs) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _isLoadingOpenCatalog = MutableStateFlow(false)
+    val isLoadingOpenCatalog: StateFlow<Boolean> = _isLoadingOpenCatalog.asStateFlow()
+    private val _openCatalogSearchSnapshot = MutableStateFlow<CatalogSearchEngine.Snapshot?>(null)
+    val openCatalogSearchSnapshot: StateFlow<CatalogSearchEngine.Snapshot?> = _openCatalogSearchSnapshot.asStateFlow()
+    val catalogSearchHistory: StateFlow<List<String>> = prefsStore.catalogSearchHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private var openCatalogJob: Job? = null
+
+    private val _trackComments = MutableStateFlow<List<TrackCommentItem>>(emptyList())
+    val trackComments: StateFlow<List<TrackCommentItem>> = _trackComments.asStateFlow()
+    private val _isLoadingComments = MutableStateFlow(false)
+    val isLoadingComments: StateFlow<Boolean> = _isLoadingComments.asStateFlow()
+    private val _commentsError = MutableStateFlow<String?>(null)
+    val commentsError: StateFlow<String?> = _commentsError.asStateFlow()
+    private var commentsLoadedTrackId: String? = null
+    private var commentsJob: Job? = null
 
     // 开源网络电台（Radio Browser）
     val favoriteRadios: StateFlow<List<RadioStationItem>> = dao.observeFavoriteRadios()
@@ -353,6 +385,185 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun removeCatalogSearchHistory(query: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsStore.removeCatalogSearchHistory(query)
+        }
+    }
+
+    fun clearCatalogSearchHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsStore.clearCatalogSearchHistory()
+        }
+    }
+
+    fun clearCatalogSearch(reloadGenre: String = "") {
+        openCatalogJob?.cancel()
+        _openCatalogSearchSnapshot.value = null
+        loadOpenCatalogTrending(reloadGenre)
+    }
+
+    // 开放合法在线曲库（Audius + Openverse/Jamendo + Internet Archive 并发流式聚合）
+    fun loadOpenCatalogTrending(genre: String = "") {
+        openCatalogJob?.cancel()
+        _openCatalogSearchSnapshot.value = null
+        _rawOpenCatalogTracks.value = emptyList()
+        openCatalogJob = viewModelScope.launch {
+            _isLoadingOpenCatalog.value = true
+            try {
+                val favs = favoriteIds.value
+                when (genre) {
+                    InternetArchiveClient.PRESET_CHINESE_CLASSICS,
+                    InternetArchiveClient.PRESET_MINNAN_OLDIES,
+                    InternetArchiveClient.PRESET_GUOFENG -> {
+                        val audiusQuery = when (genre) {
+                            InternetArchiveClient.PRESET_CHINESE_CLASSICS -> "周杰伦"
+                            InternetArchiveClient.PRESET_MINNAN_OLDIES -> "邓丽君"
+                            else -> "古筝"
+                        }
+                        emitDualTracksProgressively(
+                            queryForRank = audiusQuery,
+                            primaryFetch = { app.audiusClient.searchTracks(audiusQuery, limit = 20, favoriteIds = favs) },
+                            secondaryFetch = { app.archiveClient.fetchCuratedPreset(genre, favoriteIds = favs) }
+                        )
+                    }
+                    "Classical" -> {
+                        emitDualTracksProgressively(
+                            queryForRank = "",
+                            primaryFetch = { app.audiusClient.fetchTrending(genre = "Classical", favoriteIds = favs) },
+                            secondaryFetch = {
+                                app.archiveClient.fetchCuratedPreset(
+                                    InternetArchiveClient.PRESET_CLASSICAL,
+                                    favoriteIds = favs
+                                )
+                            }
+                        )
+                    }
+                    "Lo-Fi", "Pop", "Electronic", "Jazz", "Acoustic", "Ambient", "R&B/Soul", "Rock", "Folk" -> {
+                        val openverseQuery = when (genre) {
+                            "R&B/Soul" -> "rnb soul"
+                            else -> genre.lowercase()
+                        }
+                        emitDualTracksProgressively(
+                            queryForRank = "",
+                            primaryFetch = { app.audiusClient.fetchTrending(genre = genre, favoriteIds = favs) },
+                            secondaryFetch = { app.openverseClient.searchTracks(openverseQuery, pageSize = 15) }
+                        )
+                    }
+                    else -> {
+                        app.audiusClient.fetchTrending(genre = genre, favoriteIds = favs)
+                            .onSuccess { _rawOpenCatalogTracks.value = it }
+                            .onFailure { _statusBanner.value = "在线曲库加载失败：${it.message}" }
+                    }
+                }
+            } finally {
+                _isLoadingOpenCatalog.value = false
+            }
+        }
+    }
+
+    private suspend fun emitDualTracksProgressively(
+        queryForRank: String,
+        primaryFetch: suspend () -> Result<List<Track>>,
+        secondaryFetch: suspend () -> Result<List<Track>>
+    ) {
+        val mutex = Mutex()
+        var firstList: List<Track>? = null
+        var secondList: List<Track>? = null
+        var anyFailure: Throwable? = null
+
+        coroutineScope {
+            launch {
+                val res = primaryFetch()
+                mutex.withLock {
+                    res.onSuccess { firstList = it }.onFailure { anyFailure = it }
+                    val merged = CatalogRanking.mergeRankDedupe(
+                        queryForRank,
+                        listOfNotNull(firstList, secondList)
+                    )
+                    if (merged.isNotEmpty()) _rawOpenCatalogTracks.value = merged
+                }
+            }
+            launch {
+                val res = secondaryFetch()
+                mutex.withLock {
+                    res.onSuccess { secondList = it }.onFailure { if (anyFailure == null) anyFailure = it }
+                    val merged = CatalogRanking.mergeRankDedupe(
+                        queryForRank,
+                        listOfNotNull(firstList, secondList)
+                    )
+                    if (merged.isNotEmpty()) _rawOpenCatalogTracks.value = merged
+                }
+            }
+        }
+        if (firstList.isNullOrEmpty() && secondList.isNullOrEmpty() && anyFailure != null) {
+            _statusBanner.value = "在线曲库加载失败：${anyFailure?.message}"
+        }
+    }
+
+    fun searchOpenCatalog(query: String) {
+        val clean = app.catalogSearchEngine.normalizeQuery(query)
+        if (clean.isBlank()) {
+            clearCatalogSearch()
+            return
+        }
+        openCatalogJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsStore.addCatalogSearchHistory(clean)
+        }
+        if (app.catalogSearchEngine.cachedSnapshot(clean) == null) {
+            // 非命中缓存时立刻清空上次结果，绝不残留旧列表
+            _rawOpenCatalogTracks.value = emptyList()
+        }
+        openCatalogJob = viewModelScope.launch {
+            _isLoadingOpenCatalog.value = true
+            try {
+                app.catalogSearchEngine.search(clean).collect { snap ->
+                    _openCatalogSearchSnapshot.value = snap
+                    _rawOpenCatalogTracks.value = snap.tracks
+                    _isLoadingOpenCatalog.value = !snap.isComplete
+                    if (snap.allFailed) {
+                        _statusBanner.value = "在线曲库暂不可用，请检查网络后重试"
+                    }
+                }
+            } finally {
+                _isLoadingOpenCatalog.value = false
+            }
+        }
+    }
+
+    fun loadCommentsForTrack(track: Track, forceRefresh: Boolean = false) {
+        if (track.sourceType != TrackSourceType.OPEN_CATALOG || track.remoteItemId.isBlank()) {
+            _trackComments.value = emptyList()
+            _commentsError.value = null
+            commentsLoadedTrackId = null
+            return
+        }
+        if (!forceRefresh && commentsLoadedTrackId == track.remoteItemId && _commentsError.value == null) {
+            return
+        }
+        commentsJob?.cancel()
+        commentsJob = viewModelScope.launch {
+            _isLoadingComments.value = true
+            _commentsError.value = null
+            if (commentsLoadedTrackId != track.remoteItemId) {
+                _trackComments.value = emptyList()
+            }
+            try {
+                app.audiusClient.fetchTrackComments(track.remoteItemId)
+                    .onSuccess { list ->
+                        commentsLoadedTrackId = track.remoteItemId
+                        _trackComments.value = list
+                    }
+                    .onFailure { err ->
+                        _commentsError.value = err.message ?: "评论加载失败"
+                    }
+            } finally {
+                _isLoadingComments.value = false
+            }
+        }
+    }
+
     // 开源网络收音机操作（支持闽南语/福建/台湾实测精选秒开 + 远端实时聚合）
     fun loadRadioByTag(tag: String) {
         radioLoadJob?.cancel()
@@ -389,6 +600,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun searchRadio(query: String) {
         if (query.isBlank()) return
         radioLoadJob?.cancel()
+        _radioStations.value = emptyList()
         radioLoadJob = viewModelScope.launch {
             _isLoadingRadio.value = true
             try {

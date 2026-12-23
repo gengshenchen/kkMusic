@@ -29,6 +29,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -70,8 +72,16 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -758,12 +768,22 @@ private fun RealisticTonearmOverlay(
 fun EditorialSearchBar(
     value: String,
     onValueChange: (String) -> Unit,
-    placeholder: String,
+    placeholder: String = "",
     modifier: Modifier = Modifier,
     trailingActionLabel: String? = null,
-    onTrailingAction: (() -> Unit)? = null
+    onTrailingAction: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null
 ) {
     val musicColors = LocalMusicColors.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val triggerSubmit = {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        if (value.isNotBlank()) {
+            onTrailingAction?.invoke()
+        }
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = musicColors.subtleSurface,
@@ -789,7 +809,7 @@ fun EditorialSearchBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (value.isEmpty()) {
+                if (value.isEmpty() && placeholder.isNotBlank()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
@@ -806,12 +826,33 @@ fun EditorialSearchBar(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(musicColors.amberAccent),
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { triggerSubmit() },
+                        onDone = { triggerSubmit() },
+                        onGo = { triggerSubmit() },
+                        onSend = { triggerSubmit() }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyUp &&
+                                (ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                            ) {
+                                triggerSubmit()
+                                true
+                            } else {
+                                false
+                            }
+                        }
                 )
             }
             if (value.isNotEmpty()) {
                 IconButton(
-                    onClick = { onValueChange("") },
+                    onClick = {
+                        onValueChange("")
+                        onClear?.invoke()
+                    },
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
@@ -830,7 +871,7 @@ fun EditorialSearchBar(
                     color = if (value.isNotBlank()) musicColors.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = value.isNotBlank(), onClick = onTrailingAction)
+                        .clickable(enabled = value.isNotBlank()) { triggerSubmit() }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -849,6 +890,7 @@ fun EditorialPill(
     modifier: Modifier = Modifier
 ) {
     val musicColors = LocalMusicColors.current
+    val focusManager = LocalFocusManager.current
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = if (selected) musicColors.badgeBg else musicColors.subtleSurface,
@@ -857,16 +899,23 @@ fun EditorialPill(
             color = if (selected) musicColors.amberAccent.copy(alpha = 0.7f) else musicColors.cardBorder
         ),
         modifier = modifier
+            .height(34.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) musicColors.amberAccent else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) musicColors.amberAccent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
@@ -1029,6 +1078,7 @@ fun MiniPlayerBar(
     onSkipNext: () -> Unit
 ) {
     val musicColors = LocalMusicColors.current
+    val focusManager = LocalFocusManager.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,

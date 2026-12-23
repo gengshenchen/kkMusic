@@ -181,7 +181,7 @@ private fun KkMusicRoot(viewModel: MusicViewModel) {
                         MusicMainTab.LIBRARY -> LibraryScreen(
                             viewModel = viewModel,
                             onOpenSettings = { showSettings = true },
-                            onJumpToDiscover = { currentTab = MusicMainTab.RADIO }
+                            onJumpToDiscover = { currentTab = MusicMainTab.DISCOVER }
                         )
                         MusicMainTab.PLAYLIST -> PlaylistScreen(viewModel = viewModel)
                         MusicMainTab.RADIO -> RadioScreen(

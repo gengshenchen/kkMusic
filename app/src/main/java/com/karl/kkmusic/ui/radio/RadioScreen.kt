@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -292,13 +293,17 @@ fun RadioScreen(
                 EditorialSearchBar(
                     value = searchText,
                     onValueChange = { searchText = it },
-                    placeholder = "搜台名或城市（如 宝岛 / 厦门 / 飞碟 / 泉州 / 闽南）",
+                    placeholder = "",
                     trailingActionLabel = "搜台",
                     onTrailingAction = {
                         if (searchText.isNotBlank()) {
                             selectedTag = ""
                             viewModel.searchRadio(searchText)
                         }
+                    },
+                    onClear = {
+                        selectedTag = RadioBrowserClient.TAG_HOKKIEN_FEATURED
+                        viewModel.loadRadioByTag(RadioBrowserClient.TAG_HOKKIEN_FEATURED)
                     }
                 )
             }
@@ -307,6 +312,7 @@ fun RadioScreen(
             item(key = "radio_band_pills") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
                     if (favoriteRadios.isNotEmpty()) {
@@ -363,6 +369,18 @@ fun RadioScreen(
                             color = musicColors.badgeText
                         )
                     }
+                }
+            }
+
+            if (isLoading && displayedStations.isNotEmpty()) {
+                item(key = "radio_refresh_bar") {
+                    LinearProgressIndicator(
+                        color = musicColors.amberAccent,
+                        trackColor = musicColors.hairline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.8.dp)
+                    )
                 }
             }
 

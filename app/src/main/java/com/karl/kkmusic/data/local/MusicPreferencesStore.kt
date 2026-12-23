@@ -34,6 +34,16 @@ class MusicPreferencesStore(private val context: Context) {
         val WIDGET_BUFFERING = booleanPreferencesKey("widget_buffering")
         val WIDGET_FORMAT = stringPreferencesKey("widget_format")
         val WIDGET_UPDATED_AT = longPreferencesKey("widget_updated_at")
+        val CATALOG_SEARCH_HISTORY = stringPreferencesKey("catalog_search_history")
+    }
+
+    val catalogSearchHistoryFlow: Flow<List<String>> = context.musicDataStore.data.map { p ->
+        p[Keys.CATALOG_SEARCH_HISTORY]
+            .orEmpty()
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .take(10)
     }
 
     val widgetSnapshotFlow: Flow<WidgetSnapshot> = context.musicDataStore.data.map { p ->
@@ -103,6 +113,34 @@ class MusicPreferencesStore(private val context: Context) {
 
     suspend fun readWidgetSnapshot(): WidgetSnapshot {
         return widgetSnapshotFlow.first()
+    }
+
+    suspend fun addCatalogSearchHistory(query: String) {
+        val clean = query.trim().replace(Regex("""\s+"""), " ")
+        if (clean.isBlank()) return
+        context.musicDataStore.edit { p ->
+            val current = p[Keys.CATALOG_SEARCH_HISTORY]
+                .orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.equals(clean, ignoreCase = true) }
+            p[Keys.CATALOG_SEARCH_HISTORY] = (listOf(clean) + current).take(10).joinToString("\n")
+        }
+    }
+
+    suspend fun removeCatalogSearchHistory(query: String) {
+        context.musicDataStore.edit { p ->
+            val remaining = p[Keys.CATALOG_SEARCH_HISTORY]
+                .orEmpty()
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && it != query }
+            p[Keys.CATALOG_SEARCH_HISTORY] = remaining.joinToString("\n")
+        }
+    }
+
+    suspend fun clearCatalogSearchHistory() {
+        context.musicDataStore.edit { it[Keys.CATALOG_SEARCH_HISTORY] = "" }
     }
 }
 

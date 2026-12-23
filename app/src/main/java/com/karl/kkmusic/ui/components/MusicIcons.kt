@@ -447,4 +447,33 @@ object MusicIcons {
             }
         }
     }
+
+    /** 评论气泡图标 */
+    val CommentBubble: ImageVector by lazy {
+        buildIcon("CommentBubble") {
+            path(
+                stroke = strokeBrush,
+                strokeLineWidth = 1.65f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.2f, 7.2f)
+                arcTo(2.6f, 2.6f, 0f, false, true, 6.8f, 4.6f)
+                horizontalLineTo(17.2f)
+                arcTo(2.6f, 2.6f, 0f, false, true, 19.8f, 7.2f)
+                verticalLineTo(14.2f)
+                arcTo(2.6f, 2.6f, 0f, false, true, 17.2f, 16.8f)
+                horizontalLineTo(10.6f)
+                lineTo(6.4f, 19.8f)
+                verticalLineTo(16.8f)
+                horizontalLineTo(6.8f)
+                arcTo(2.6f, 2.6f, 0f, false, true, 4.2f, 14.2f)
+                close()
+                moveTo(8.2f, 9.4f)
+                horizontalLineTo(15.8f)
+                moveTo(8.2f, 12.6f)
+                horizontalLineTo(13.2f)
+            }
+        }
+    }
 }

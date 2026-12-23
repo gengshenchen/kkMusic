@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -34,11 +35,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.karl.kkmusic.data.remote.AudiusClient
 import com.karl.kkmusic.data.remote.PodcastRssClient
+import com.karl.kkmusic.data.remote.catalog.CatalogSearchEngine
 import com.karl.kkmusic.domain.model.CloudServerConfig
 import com.karl.kkmusic.domain.model.CloudServerType
 import com.karl.kkmusic.domain.model.PodcastFeedItem
@@ -71,8 +76,9 @@ import com.karl.kkmusic.ui.components.formatDuration
 import com.karl.kkmusic.ui.theme.LocalMusicColors
 
 private enum class DiscoverSubTab(val label: String) {
-    CLOUD("私有云"),
-    PODCAST("播客")
+    CATALOG("在线曲库"),
+    PODCAST("播客"),
+    CLOUD("私有云")
 }
 
 @Composable
@@ -80,7 +86,7 @@ fun DiscoverScreen(
     viewModel: MusicViewModel
 ) {
     val musicColors = LocalMusicColors.current
-    var currentSubTab by rememberSaveable { mutableStateOf(DiscoverSubTab.CLOUD) }
+    var currentSubTab by rememberSaveable { mutableStateOf(DiscoverSubTab.CATALOG) }
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val trackPlaylistIds by viewModel.trackPlaylistIds.collectAsStateWithLifecycle()
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
@@ -114,7 +120,7 @@ fun DiscoverScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "PRIVATE CLOUD · OPEN PODCAST",
+                text = "OPEN CATALOG · PODCAST · PRIVATE CLOUD",
                 style = musicColors.monoLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -159,11 +165,302 @@ fun DiscoverScreen(
         HorizontalDivider(color = musicColors.hairline, thickness = 0.5.dp)
 
         when (currentSubTab) {
-            DiscoverSubTab.CLOUD -> PrivateCloudTab(
+            DiscoverSubTab.CATALOG -> OpenCatalogTab(
                 viewModel = viewModel,
                 onAddToPlaylist = { trackForPlaylist = it }
             )
             DiscoverSubTab.PODCAST -> PodcastRssTab(viewModel = viewModel)
+            DiscoverSubTab.CLOUD -> PrivateCloudTab(
+                viewModel = viewModel,
+                onAddToPlaylist = { trackForPlaylist = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenCatalogTab(
+    viewModel: MusicViewModel,
+    onAddToPlaylist: (Track) -> Unit
+) {
+    val musicColors = LocalMusicColors.current
+    val tracks by viewModel.openCatalogTracks.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoadingOpenCatalog.collectAsStateWithLifecycle()
+    val searchSnapshot by viewModel.openCatalogSearchSnapshot.collectAsStateWithLifecycle()
+    val searchHistory by viewModel.catalogSearchHistory.collectAsStateWithLifecycle()
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+
+    var selectedGenre by rememberSaveable { mutableStateOf("") }
+    var searchText by rememberSaveable { mutableStateOf("") }
+    var selectedSourceFilter by rememberSaveable { mutableStateOf("all") }
+
+    LaunchedEffect(Unit) {
+        if (tracks.isEmpty() && searchSnapshot == null) {
+            viewModel.loadOpenCatalogTrending(selectedGenre)
+        }
+    }
+
+    val activeSearch = searchSnapshot
+    val displayedTracks = remember(tracks, activeSearch, selectedSourceFilter) {
+        if (activeSearch == null) tracks
+        else when (selectedSourceFilter) {
+            "audius" -> tracks.filter { it.id.startsWith("audius:") }
+            "openverse" -> tracks.filter { it.id.startsWith("ov:") }
+            "archive" -> tracks.filter { it.id.startsWith("ia:") }
+            else -> tracks
+        }
+    }
+
+    val submitSearch = { raw: String ->
+        val q = raw.trim()
+        if (q.isNotBlank()) {
+            searchText = q
+            selectedGenre = "__search__"
+            selectedSourceFilter = "all"
+            viewModel.searchOpenCatalog(q)
+        } else {
+            selectedGenre = ""
+            selectedSourceFilter = "all"
+            viewModel.clearCatalogSearch("")
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "catalog_search") {
+            EditorialSearchBar(
+                value = searchText,
+                onValueChange = { searchText = it },
+                placeholder = "",
+                trailingActionLabel = "搜索",
+                onTrailingAction = { submitSearch(searchText) },
+                onClear = {
+                    selectedGenre = ""
+                    selectedSourceFilter = "all"
+                    viewModel.clearCatalogSearch("")
+                }
+            )
+        }
+
+        // 搜索历史：非搜索态且有记录时展示，点击直接开搜
+        if (activeSearch == null && searchHistory.isNotEmpty()) {
+            item(key = "catalog_history") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "最近搜索",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "清空",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { viewModel.clearCatalogSearchHistory() }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(searchHistory, key = { "hist_$it" }) { term ->
+                            EditorialPill(
+                                label = term,
+                                selected = false,
+                                onClick = { submitSearch(term) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "catalog_genres") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(vertical = 2.dp)
+            ) {
+                items(AudiusClient.CURATED_GENRES, key = { it.first }) { (genreKey, label) ->
+                    EditorialPill(
+                        label = label,
+                        selected = activeSearch == null && selectedGenre == genreKey,
+                        onClick = {
+                            selectedGenre = genreKey
+                            selectedSourceFilter = "all"
+                            searchText = ""
+                            viewModel.loadOpenCatalogTrending(genreKey)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 搜索态下实时展示各开放曲库（Audius / Jamendo / Archive）的并发响应进度与分源筛选
+        if (activeSearch != null && activeSearch.sourceStates.isNotEmpty()) {
+            item(key = "catalog_source_filters") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "src_all") {
+                        EditorialPill(
+                            label = "全部 (${tracks.size})",
+                            selected = selectedSourceFilter == "all",
+                            onClick = { selectedSourceFilter = "all" }
+                        )
+                    }
+                    items(activeSearch.sourceStates, key = { it.first.id }) { (src, state) ->
+                        val chipLabel = when (state) {
+                            is CatalogSearchEngine.SourceState.Loading -> "${src.displayName} …"
+                            is CatalogSearchEngine.SourceState.Done -> "${src.displayName} ${state.count}"
+                            is CatalogSearchEngine.SourceState.Failed -> "${src.displayName} ${state.reason}"
+                        }
+                        EditorialPill(
+                            label = chipLabel,
+                            selected = selectedSourceFilter == src.id,
+                            onClick = {
+                                selectedSourceFilter = if (selectedSourceFilter == src.id) "all" else src.id
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "catalog_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    val sectionTitle = when {
+                        activeSearch != null -> "搜索「${activeSearch.query}」"
+                        else -> AudiusClient.CURATED_GENRES.firstOrNull { it.first == selectedGenre }?.second ?: "开放曲库"
+                    }
+                    Text(
+                        text = "$sectionTitle · ${displayedTracks.size} 首",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = when {
+                            activeSearch?.fromCache == true -> "三源聚合 · 缓存秒出"
+                            activeSearch != null && !activeSearch.isComplete -> "Audius · Jamendo · Archive 并发搜索中…"
+                            else -> "Audius · Jamendo · Archive 三开放曲库"
+                        },
+                        style = musicColors.monoLabel,
+                        color = musicColors.badgeText
+                    )
+                }
+                if (displayedTracks.isNotEmpty()) {
+                    TextButton(onClick = { viewModel.playback.playQueue(displayedTracks, 0) }) {
+                        Text("播放全部", color = musicColors.amberAccent)
+                    }
+                }
+            }
+        }
+
+        if (isLoading && displayedTracks.isNotEmpty()) {
+            item(key = "catalog_refresh_bar") {
+                LinearProgressIndicator(
+                    color = musicColors.amberAccent,
+                    trackColor = musicColors.hairline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.8.dp)
+                )
+            }
+        }
+
+        if (isLoading && displayedTracks.isEmpty()) {
+            item(key = "catalog_loading") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        strokeWidth = 1.8.dp,
+                        color = musicColors.amberAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    if (activeSearch != null) {
+                        Text(
+                            text = "正在并发搜索 Audius · Jamendo · Archive…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else if (displayedTracks.isEmpty()) {
+            item(key = "catalog_empty") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val emptyMsg = when {
+                        activeSearch?.allFailed == true -> "开放曲库暂时连接失败，请检查网络后重试"
+                        activeSearch != null && selectedSourceFilter != "all" -> "该来源下没有匹配曲目，点「全部」可查看其他曲库结果"
+                        else -> "暂无匹配曲目，试试切换流派或换个关键词"
+                    }
+                    Text(
+                        text = emptyMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (activeSearch?.allFailed == true) {
+                        TextButton(onClick = { viewModel.searchOpenCatalog(activeSearch.query) }) {
+                            Text("重试", color = musicColors.amberAccent)
+                        }
+                    } else if (activeSearch != null && selectedSourceFilter != "all") {
+                        TextButton(onClick = { selectedSourceFilter = "all" }) {
+                            Text("查看全部来源", color = musicColors.amberAccent)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                selectedGenre = ""
+                                selectedSourceFilter = "all"
+                                searchText = ""
+                                viewModel.clearCatalogSearch("")
+                            }
+                        ) {
+                            Text("回到本周热门", color = musicColors.amberAccent)
+                        }
+                    }
+                }
+            }
+        } else {
+            itemsIndexed(displayedTracks, key = { _, t -> t.id }) { idx, track ->
+                TrackRowItem(
+                    track = track,
+                    isActive = playbackState.currentTrack?.id == track.id,
+                    isPlaying = playbackState.isPlaying,
+                    isBuffering = playbackState.isBuffering,
+                    onClick = { viewModel.playback.playQueue(displayedTracks, idx) },
+                    onToggleFavorite = { viewModel.toggleFavorite(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    showBottomDivider = idx < displayedTracks.lastIndex
+                )
+            }
         }
     }
 }
@@ -261,9 +558,10 @@ private fun PrivateCloudTab(
                 EditorialSearchBar(
                     value = subsonicSearch,
                     onValueChange = { subsonicSearch = it },
-                    placeholder = "搜索 Navidrome / Subsonic 曲库",
+                    placeholder = "",
                     trailingActionLabel = "搜索",
                     onTrailingAction = { viewModel.searchSubsonic(opened, subsonicSearch) },
+                    onClear = { viewModel.testAndLoadCloudServer(opened) },
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
             }
@@ -637,7 +935,7 @@ private fun PodcastRssTab(viewModel: MusicViewModel) {
             EditorialSearchBar(
                 value = rssInput,
                 onValueChange = { rssInput = it },
-                placeholder = "粘贴任意公开播客 RSS 2.0 地址",
+                placeholder = "",
                 trailingActionLabel = "订阅",
                 onTrailingAction = {
                     if (rssInput.trim().startsWith("http") && !isLoading) {

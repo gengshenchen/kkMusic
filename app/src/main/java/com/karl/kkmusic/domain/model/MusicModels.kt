@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 
 enum class TrackSourceType(val displayName: String) {
     LOCAL("本机"),
+    OPEN_CATALOG("开放曲库"),
     SUBSONIC("私有云"),
     WEBDAV("WebDAV"),
     RADIO("电台"),
@@ -242,6 +243,19 @@ data class PodcastEpisodeItem(
         isLiveStream = false
     )
 }
+
+@Immutable
+data class TrackCommentItem(
+    val id: String,
+    val authorName: String,
+    val authorHandle: String,
+    val avatarUrl: String?,
+    val message: String,
+    val reactCount: Int,
+    val isArtistReacted: Boolean,
+    val trackTimestampSec: Int?,
+    val createdAtDisplay: String
+)
 
 enum class PlayMode(val displayName: String) {
     ORDER("顺序"),
