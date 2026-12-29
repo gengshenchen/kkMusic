@@ -725,6 +725,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
     }
 
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setDynamicColor(enabled)
+            com.karl.kkmusic.widget.MusicWidgetUpdater.refreshAll(app)
+        }
+    }
+
     fun setCoverTintEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsStore.setCoverTintEnabled(enabled) }
     }

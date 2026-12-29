@@ -99,7 +99,8 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             KkMusicTheme(
-                themeMode = prefs.themeMode
+                themeMode = prefs.themeMode,
+                dynamicColor = prefs.dynamicColor
             ) {
                 KkMusicRoot(viewModel = viewModel)
             }

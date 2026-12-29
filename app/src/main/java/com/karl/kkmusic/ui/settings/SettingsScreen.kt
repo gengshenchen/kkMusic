@@ -1,5 +1,6 @@
 package com.karl.kkmusic.ui.settings
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +105,35 @@ fun SettingsScreen(
                             label = label,
                             selected = prefs.themeMode == mode,
                             onClick = { viewModel.setThemeMode(mode) }
+                        )
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "跟随壁纸配色",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "开启后自动提取手机壁纸主色，同步应用与桌面小组件；关闭则恢复黑胶暗房配色",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = prefs.dynamicColor,
+                            onCheckedChange = { viewModel.setDynamicColor(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = musicColors.amberAccent,
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary
+                            )
                         )
                     }
                 }

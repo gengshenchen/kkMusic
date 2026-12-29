@@ -454,7 +454,7 @@ private fun SingleVinylDisc(
                         Color(0x0AFFFFFF),
                         Color(0x00FFFFFF),
                         Color(0x00FFFFFF),
-                        Color(0x22E5AE65),
+                        amber.copy(alpha = 0.14f),
                         Color(0x08FFFFFF),
                         Color(0x00FFFFFF)
                     ),
@@ -524,14 +524,14 @@ private fun SingleVinylDisc(
                 Text(
                     text = "KK MUSIC",
                     style = musicColors.monoLabel,
-                    color = Color(0xCC1C140A),
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f),
                     letterSpacing = 1.4.sp
                 )
                 Spacer(modifier = Modifier.height(34.dp))
                 Text(
                     text = titleFallback.take(10),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xDD1C140A),
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.90f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -270,6 +270,7 @@ enum class MusicThemeMode {
 @Immutable
 data class MusicUserPreferences(
     val themeMode: MusicThemeMode = MusicThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
     val coverTintEnabled: Boolean = true,
     val minDurationSeconds: Int = 30,
     val playMode: PlayMode = PlayMode.ORDER,

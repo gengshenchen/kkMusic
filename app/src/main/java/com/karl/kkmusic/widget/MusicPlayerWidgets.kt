@@ -1,16 +1,17 @@
 package com.karl.kkmusic.widget
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
@@ -24,7 +25,7 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.color.ColorProvider
+import androidx.glance.color.DynamicThemeColorProviders
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -36,6 +37,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -45,6 +47,9 @@ import com.karl.kkmusic.KkMusicApp
 import com.karl.kkmusic.MainActivity
 import com.karl.kkmusic.R
 import com.karl.kkmusic.data.local.WidgetSnapshot
+import com.karl.kkmusic.domain.model.MusicUserPreferences
+import com.karl.kkmusic.ui.theme.VinylAmberDarkScheme
+import com.karl.kkmusic.ui.theme.VinylAmberLightScheme
 
 private val CMD_KEY = ActionParameters.Key<String>("cmd")
 private const val CMD_TOGGLE = "toggle"
@@ -66,22 +71,24 @@ class WidgetPlaybackAction : ActionCallback {
     }
 }
 
-/**
- * 黑胶暗房 · Vinyl Amber 桌面小组件双模式色板（与主 App 100% 一致）
- */
-private object VinylWidgetPalette {
-    val bg: GlanceColorProvider = ColorProvider(day = Color(0xFFF6F2E9), night = Color(0xFF1D1A17))
-    val card: GlanceColorProvider = ColorProvider(day = Color(0xFFFCF9F2), night = Color(0xFF2D2823))
-    val vinylBody: GlanceColorProvider = ColorProvider(day = Color(0xFF26211D), night = Color(0xFF12100E))
-    val amber: GlanceColorProvider = ColorProvider(day = Color(0xFFB57630), night = Color(0xFFE5AE65))
-    val amberSoft: GlanceColorProvider = ColorProvider(day = Color(0xFFF2E5D0), night = Color(0xFF3E2E1A))
-    val onSurface: GlanceColorProvider = ColorProvider(day = Color(0xFF1C1815), night = Color(0xFFF7F3EC))
-    val muted: GlanceColorProvider = ColorProvider(day = Color(0xFF61574D), night = Color(0xFFC4B9AC))
-    val onAmber: GlanceColorProvider = ColorProvider(day = Color(0xFFFFFCF7), night = Color(0xFF1F160A))
+@Composable
+private fun MusicGlanceTheme(
+    useDynamicColor: Boolean,
+    content: @Composable () -> Unit
+) {
+    val colors = if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        DynamicThemeColorProviders
+    } else {
+        ColorProviders(
+            light = VinylAmberLightScheme,
+            dark = VinylAmberDarkScheme
+        )
+    }
+    GlanceTheme(colors = colors, content = content)
 }
 
 /**
- * 4×2 黑胶暗房播控小组件：定制 XML 矢量图标 + 响应式 DataStore 实时刷新。
+ * 4×2 播控小组件：定制 XML 矢量图标 + 跟随壁纸配色 / 黑胶暗房双模式 + DataStore 实时刷新。
  */
 class MusicPlayer4x2Widget : GlanceAppWidget() {
 
@@ -89,16 +96,22 @@ class MusicPlayer4x2Widget : GlanceAppWidget() {
         val app = context.applicationContext as KkMusicApp
         val initial = runCatching { app.preferencesStore.readWidgetSnapshot() }
             .getOrDefault(WidgetSnapshot("", "", "", isPlaying = false, isBuffering = false, formatLabel = ""))
+        val initialPrefs = runCatching { app.preferencesStore.getPreferencesOnce() }
+            .getOrDefault(MusicUserPreferences())
 
         provideContent {
             val snapshot by app.preferencesStore.widgetSnapshotFlow.collectAsState(initial = initial)
-            Music4x2Content(snapshot = snapshot)
+            val prefs by app.preferencesStore.preferencesFlow.collectAsState(initial = initialPrefs)
+            MusicGlanceTheme(useDynamicColor = prefs.dynamicColor) {
+                Music4x2Content(snapshot = snapshot)
+            }
         }
     }
 }
 
 @Composable
 private fun Music4x2Content(snapshot: WidgetSnapshot) {
+    val colors = GlanceTheme.colors
     val hasTrack = snapshot.title.isNotBlank()
     val title = snapshot.title.ifBlank { "KK Music" }
     val subtitle = when {
@@ -117,19 +130,19 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(22.dp)
-            .background(VinylWidgetPalette.bg)
+            .background(colors.widgetBackground)
             .padding(14.dp)
     ) {
         Row(
             modifier = GlanceModifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左侧实体黑胶圆徽（点击进入主界面）
+            // 左侧圆徽（点击进入主界面）
             Box(
                 modifier = GlanceModifier
                     .size(64.dp)
                     .cornerRadius(32.dp)
-                    .background(VinylWidgetPalette.vinylBody)
+                    .background(colors.secondaryContainer)
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center
             ) {
@@ -137,7 +150,7 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     provider = ImageProvider(R.drawable.ic_widget_disc),
                     contentDescription = "KK Music",
                     colorFilter = ColorFilter.tint(
-                        if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.muted
+                        if (snapshot.isPlaying) colors.primary else colors.onSurfaceVariant
                     ),
                     modifier = GlanceModifier.size(40.dp)
                 )
@@ -160,7 +173,7 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                         text = title,
                         maxLines = 1,
                         style = TextStyle(
-                            color = VinylWidgetPalette.onSurface,
+                            color = colors.onSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
                         ),
@@ -170,14 +183,14 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     Box(
                         modifier = GlanceModifier
                             .cornerRadius(6.dp)
-                            .background(if (snapshot.isPlaying) VinylWidgetPalette.amberSoft else VinylWidgetPalette.card)
+                            .background(if (snapshot.isPlaying || snapshot.isBuffering) colors.primaryContainer else colors.secondaryContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = badge,
                             maxLines = 1,
                             style = TextStyle(
-                                color = if (snapshot.isPlaying || snapshot.isBuffering) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
+                                color = if (snapshot.isPlaying || snapshot.isBuffering) colors.onPrimaryContainer else colors.onSecondaryContainer,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -191,7 +204,7 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                     text = subtitle,
                     maxLines = 1,
                     style = TextStyle(
-                        color = if (snapshot.isBuffering) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
+                        color = if (snapshot.isBuffering) colors.primary else colors.onSurfaceVariant,
                         fontSize = 11.sp
                     ),
                     modifier = GlanceModifier
@@ -211,8 +224,8 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                         width = 38.dp,
                         height = 34.dp,
                         iconSize = 17.dp,
-                        bgColor = VinylWidgetPalette.card,
-                        tintColor = VinylWidgetPalette.onSurface,
+                        bgColor = colors.secondaryContainer,
+                        tintColor = colors.onSecondaryContainer,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_PREV)
                         )
@@ -224,8 +237,8 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                         width = 48.dp,
                         height = 34.dp,
                         iconSize = 18.dp,
-                        bgColor = if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.amberSoft,
-                        tintColor = if (snapshot.isPlaying) VinylWidgetPalette.onAmber else VinylWidgetPalette.amber,
+                        bgColor = if (snapshot.isPlaying) colors.primary else colors.primaryContainer,
+                        tintColor = if (snapshot.isPlaying) colors.onPrimary else colors.onPrimaryContainer,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_TOGGLE)
                         )
@@ -237,8 +250,8 @@ private fun Music4x2Content(snapshot: WidgetSnapshot) {
                         width = 38.dp,
                         height = 34.dp,
                         iconSize = 17.dp,
-                        bgColor = VinylWidgetPalette.card,
-                        tintColor = VinylWidgetPalette.onSurface,
+                        bgColor = colors.secondaryContainer,
+                        tintColor = colors.onSecondaryContainer,
                         onClick = actionRunCallback<WidgetPlaybackAction>(
                             actionParametersOf(CMD_KEY to CMD_NEXT)
                         )
@@ -282,7 +295,7 @@ class MusicPlayer4x2WidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * 2×2 极简黑胶琥珀小组件：定制矢量播放/暂停键 + 精炼曲名。
+ * 2×2 播控小组件：定制矢量播放/暂停键 + 跟随壁纸配色 / 黑胶暗房双模式。
  */
 class MusicPlayer2x2Widget : GlanceAppWidget() {
 
@@ -290,16 +303,22 @@ class MusicPlayer2x2Widget : GlanceAppWidget() {
         val app = context.applicationContext as KkMusicApp
         val initial = runCatching { app.preferencesStore.readWidgetSnapshot() }
             .getOrDefault(WidgetSnapshot("", "", "", isPlaying = false, isBuffering = false, formatLabel = ""))
+        val initialPrefs = runCatching { app.preferencesStore.getPreferencesOnce() }
+            .getOrDefault(MusicUserPreferences())
 
         provideContent {
             val snapshot by app.preferencesStore.widgetSnapshotFlow.collectAsState(initial = initial)
-            Music2x2Content(snapshot = snapshot)
+            val prefs by app.preferencesStore.preferencesFlow.collectAsState(initial = initialPrefs)
+            MusicGlanceTheme(useDynamicColor = prefs.dynamicColor) {
+                Music2x2Content(snapshot = snapshot)
+            }
         }
     }
 }
 
 @Composable
 private fun Music2x2Content(snapshot: WidgetSnapshot) {
+    val colors = GlanceTheme.colors
     val title = snapshot.title.ifBlank { "KK Music" }
     val artist = when {
         snapshot.isBuffering -> "连接中…"
@@ -311,7 +330,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(22.dp)
-            .background(VinylWidgetPalette.bg)
+            .background(colors.widgetBackground)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically
@@ -324,7 +343,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
             },
             maxLines = 1,
             style = TextStyle(
-                color = if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.muted,
+                color = if (snapshot.isPlaying || snapshot.isBuffering) colors.primary else colors.onSurfaceVariant,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium
             ),
@@ -337,7 +356,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
             modifier = GlanceModifier
                 .size(50.dp)
                 .cornerRadius(25.dp)
-                .background(if (snapshot.isPlaying) VinylWidgetPalette.amber else VinylWidgetPalette.amberSoft)
+                .background(if (snapshot.isPlaying) colors.primary else colors.primaryContainer)
                 .clickable(
                     actionRunCallback<WidgetPlaybackAction>(
                         actionParametersOf(CMD_KEY to CMD_TOGGLE)
@@ -351,7 +370,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 ),
                 contentDescription = if (snapshot.isPlaying) "暂停" else "播放",
                 colorFilter = ColorFilter.tint(
-                    if (snapshot.isPlaying) VinylWidgetPalette.onAmber else VinylWidgetPalette.amber
+                    if (snapshot.isPlaying) colors.onPrimary else colors.onPrimaryContainer
                 ),
                 modifier = GlanceModifier.size(22.dp)
             )
@@ -369,7 +388,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 text = title,
                 maxLines = 1,
                 style = TextStyle(
-                    color = VinylWidgetPalette.onSurface,
+                    color = colors.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
@@ -382,7 +401,7 @@ private fun Music2x2Content(snapshot: WidgetSnapshot) {
                 text = artist,
                 maxLines = 1,
                 style = TextStyle(
-                    color = VinylWidgetPalette.muted,
+                    color = colors.onSurfaceVariant,
                     fontSize = 10.sp,
                     textAlign = TextAlign.Center
                 )

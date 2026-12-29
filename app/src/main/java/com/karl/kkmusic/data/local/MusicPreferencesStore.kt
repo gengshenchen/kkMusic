@@ -22,6 +22,7 @@ class MusicPreferencesStore(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val COVER_TINT = booleanPreferencesKey("cover_tint")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
         val PLAY_MODE = stringPreferencesKey("play_mode")
@@ -62,6 +63,7 @@ class MusicPreferencesStore(private val context: Context) {
         MusicUserPreferences(
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { MusicThemeMode.valueOf(it) }.getOrNull() }
                 ?: MusicThemeMode.SYSTEM,
+            dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
             coverTintEnabled = p[Keys.COVER_TINT] ?: true,
             minDurationSeconds = p[Keys.MIN_DURATION_SEC] ?: 30,
             playMode = p[Keys.PLAY_MODE]?.let { runCatching { PlayMode.valueOf(it) }.getOrNull() }
@@ -74,6 +76,10 @@ class MusicPreferencesStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: MusicThemeMode) {
         context.musicDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.musicDataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     }
 
     suspend fun setCoverTintEnabled(enabled: Boolean) {

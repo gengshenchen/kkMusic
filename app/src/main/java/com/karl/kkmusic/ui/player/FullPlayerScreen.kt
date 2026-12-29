@@ -125,8 +125,13 @@ fun FullPlayerScreen(
     // 参考网易云音乐 / Apple Music 真实沉浸背景：
     // 1. 有专辑封面时：直接使用真实封面大图 + Android 12+ 硬件高斯模糊 (85dp) + 柔雾遮罩层，100% 精准忠于黑胶图片色彩！
     // 2. 同时提取封面主色作为低版本 Android 兜底；无封面黑胶则始终与盘面琥珀暖金严格和谐统一，绝不串色违和！
-    val vinylDefaultTop = if (musicColors.isDark) Color(0xFF31261B) else Color(0xFFF4ECDF)
-    val vinylDefaultBottom = if (musicColors.isDark) Color(0xFF161311) else Color(0xFFF6F2E9)
+    val baseBg = MaterialTheme.colorScheme.background
+    val vinylDefaultTop = lerp(
+        baseBg,
+        MaterialTheme.colorScheme.primaryContainer,
+        if (musicColors.isDark) 0.55f else 0.70f
+    )
+    val vinylDefaultBottom = baseBg
     var extractedDominant by remember(track.artworkUri) { mutableStateOf<Color?>(null) }
     var hasLoadedArtwork by remember(track.artworkUri) { mutableStateOf(false) }
 
@@ -155,23 +160,14 @@ fun FullPlayerScreen(
         extractedDominant = sampled
     }
 
-    val baseBg = MaterialTheme.colorScheme.background
     val targetTopColor = when {
         !prefs.coverTintEnabled -> baseBg
-        extractedDominant != null -> if (musicColors.isDark) {
-            lerp(Color(0xFF161412), extractedDominant!!, 0.45f)
-        } else {
-            lerp(Color(0xFFF6F2E9), extractedDominant!!, 0.24f)
-        }
+        extractedDominant != null -> lerp(baseBg, extractedDominant!!, if (musicColors.isDark) 0.42f else 0.24f)
         else -> vinylDefaultTop
     }
     val targetBottomColor = when {
         !prefs.coverTintEnabled -> baseBg
-        extractedDominant != null -> if (musicColors.isDark) {
-            lerp(Color(0xFF13110F), extractedDominant!!, 0.18f)
-        } else {
-            lerp(Color(0xFFF6F2E9), extractedDominant!!, 0.08f)
-        }
+        extractedDominant != null -> lerp(baseBg, extractedDominant!!, if (musicColors.isDark) 0.16f else 0.08f)
         else -> vinylDefaultBottom
     }
 
@@ -369,17 +365,17 @@ fun FullPlayerScreen(
                 val scrimBrush = if (musicColors.isDark) {
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color(0x94161412),
-                            0.55f to Color(0xB3161412),
-                            1.0f to Color(0xD9141210)
+                            0.0f to baseBg.copy(alpha = 0.58f),
+                            0.55f to baseBg.copy(alpha = 0.70f),
+                            1.0f to baseBg.copy(alpha = 0.86f)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color(0xB8F6F2E9),
-                            0.55f to Color(0xCCF6F2E9),
-                            1.0f to Color(0xE6F6F2E9)
+                            0.0f to baseBg.copy(alpha = 0.72f),
+                            0.55f to baseBg.copy(alpha = 0.80f),
+                            1.0f to baseBg.copy(alpha = 0.90f)
                         )
                     )
                 }
